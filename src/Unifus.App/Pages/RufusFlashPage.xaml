@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Unifus_App.Pages.RufusFlashPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="840" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="24,16,24,24" />
+                        <Setter Target="Row1Col1.(Grid.Row)" Value="0" />
+                        <Setter Target="Row1Col1.(Grid.Column)" Value="1" />
+                        <Setter Target="Row1Col2.(Grid.Row)" Value="0" />
+                        <Setter Target="Row1Col2.(Grid.Column)" Value="2" />
+                        <Setter Target="Row2Col1.(Grid.Row)" Value="0" />
+                        <Setter Target="Row2Col1.(Grid.Column)" Value="1" />
+                        <Setter Target="Row2Col2.(Grid.Row)" Value="0" />
+                        <Setter Target="Row2Col2.(Grid.Column)" Value="2" />
+                        <Setter Target="AdvCol1.(Grid.Row)" Value="0" />
+                        <Setter Target="AdvCol1.(Grid.Column)" Value="1" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="12,12,12,16" />
+                        <Setter Target="Row1Col1.(Grid.Row)" Value="1" />
+                        <Setter Target="Row1Col1.(Grid.Column)" Value="0" />
+                        <Setter Target="Row1Col1.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="Row1Col2.(Grid.Row)" Value="2" />
+                        <Setter Target="Row1Col2.(Grid.Column)" Value="0" />
+                        <Setter Target="Row1Col2.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="Row1Col0.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="Row2Col1.(Grid.Row)" Value="1" />
+                        <Setter Target="Row2Col1.(Grid.Column)" Value="0" />
+                        <Setter Target="Row2Col1.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="Row2Col2.(Grid.Row)" Value="2" />
+                        <Setter Target="Row2Col2.(Grid.Column)" Value="0" />
+                        <Setter Target="Row2Col2.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="Row2Col0.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="AdvCol0.(Grid.ColumnSpan)" Value="2" />
+                        <Setter Target="AdvCol1.(Grid.Row)" Value="1" />
+                        <Setter Target="AdvCol1.(Grid.Column)" Value="0" />
+                        <Setter Target="AdvCol1.(Grid.ColumnSpan)" Value="2" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <ScrollViewer x:Name="PageScrollViewer" Padding="24,16,24,24" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
+                <!-- Page Header -->
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="HeaderTitleText"
+                        Text="Direct USB Boot Flash (Rufus Mode)"
+                        Style="{StaticResource UnifusPageTitleStyle}"
+                        AutomationProperties.AutomationId="RufusHeaderTitle" />
+                    <TextBlock
+                        x:Name="HeaderSubText"
+                        Text="MBR (BIOS/CSM) • GPT (UEFI) • Hybrid Dual Boot • DD Raw • Windows 11 Bypass • Linux Persistence • macOS OpenCore"
+                        Style="{StaticResource UnifusSubtitleStyle}" />
+                </StackPanel>
+
+                <!-- Status InfoBar -->
+                <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
+
+                <!-- Section 1: Target Drive & Boot Image -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBlock x:Name="DriveLabel" Text="Target USB Device" Style="{StaticResource UnifusSectionTitleStyle}" VerticalAlignment="Center" />
+                            <Button
+                                x:Name="RefreshButton"
+                                Grid.Column="1"
+                                Click="RefreshButton_Click"
+                                AutomationProperties.AutomationId="RufusRefreshButton"
+                                AutomationProperties.Name="Refresh USB devices">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE72C;" FontSize="12" />
+                                    <TextBlock x:Name="RefreshBtnText" Text="Refresh" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <ComboBox
+                            x:Name="DriveComboBox"
+                            HorizontalAlignment="Stretch"
+                            PlaceholderText="No USB drive detected — plug in a USB flash drive..."
+                            SelectionChanged="DriveComboBox_SelectionChanged"
+                            AutomationProperties.AutomationId="RufusDriveComboBox"
+                            AutomationProperties.Name="Target USB drive" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="14">
+                            <CheckBox
+                                x:Name="ListUsbHddCheck"
+                                Content="List external USB Hard Drives / SSDs"
+                                Checked="ListUsbHddCheck_Changed"
+                                Unchecked="ListUsbHddCheck_Changed"
+                                AutomationProperties.AutomationId="RufusListUsbHddCheck" />
+                            <TextBlock
+                                x:Name="DriveSafetyBadge"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource UnifusCaptionStyle}"
+                                AutomationProperties.LiveSetting="Polite" />
+                        </StackPanel>
+
+                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                        <!-- Boot Selection -->
+                        <TextBlock x:Name="BootSelectLabel" Text="Boot Selection (ISO / IMG / DMG / WIM / VHD / RAW / GZ)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBox
+                                x:Name="ImagePathBox"
+                                IsReadOnly="True"
+                                PlaceholderText="Select any Windows, Linux, macOS, BSD, or Rescue boot image..."
+                                AutomationProperties.AutomationId="RufusImagePathBox"
+                                AutomationProperties.Name="Selected boot image path" />
+                            <Button
+                                x:Name="SelectImageButton"
+                                Grid.Column="1"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Click="SelectImageButton_Click"
+                                AutomationProperties.AutomationId="RufusSelectImageButton"
+                                AutomationProperties.Name="Select boot image file">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8E5;" FontSize="12" />
+                                    <TextBlock x:Name="SelectImageBtnText" Text="SELECT ISO / IMG" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="CheckHashButton"
+                                Grid.Column="2"
+                                Click="CheckHashButton_Click"
+                                IsEnabled="False"
+                                AutomationProperties.AutomationId="RufusCheckHashButton"
+                                AutomationProperties.Name="Compute image checksums">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8D7;" FontSize="12" />
+                                    <TextBlock Text="Hash" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <!-- Inspected Image Summary Strip (inline, no double-card) -->
+                        <Grid
+                            x:Name="ImageAnalysisCard"
+                            Visibility="Collapsed"
+                            ColumnDefinitions="*,Auto"
+                            ColumnSpacing="12"
+                            Padding="10,8"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="6">
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="DetectedOsText" FontWeight="SemiBold" />
+                                <TextBlock x:Name="DetectedCapsText" Style="{StaticResource UnifusCaptionStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="HashResultText" Style="{StaticResource UnifusMonoStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Visibility="Collapsed" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button
+                                x:Name="WinCustomizeButton"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed"
+                                Click="WinCustomizeButton_Click"
+                                AutomationProperties.AutomationId="RufusWinCustomizeButton">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE90F;" FontSize="12" />
+                                    <TextBlock x:Name="WinCustomizeBtnText" Text="Windows 11 Bypass" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Section 2: Partition Scheme, Target System & Format Options -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Partition, Bootloader &amp; Format Configuration" Style="{StaticResource UnifusSectionTitleStyle}" />
+
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel x:Name="Row1Col0" Grid.Row="0" Grid.Column="0" Spacing="4">
+                                <TextBlock x:Name="WriteModeLabel" Text="Write Mode / Image Option" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="WriteModeCombo" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="WriteModeCombo_SelectionChanged" AutomationProperties.AutomationId="RufusWriteModeCombo" AutomationProperties.Name="Write mode">
+                                    <ComboBoxItem Content="Standard ISO Boot Extract (Rufus)" Tag="IsoExtract" />
+                                    <ComboBoxItem Content="DD Raw Image Mode (Sector-by-Sector)" Tag="DdRawImage" />
+                                    <ComboBoxItem Content="Windows To Go (Live USB Windows)" Tag="WindowsToGo" />
+                                    <ComboBoxItem Content="macOS + OpenCore EFI Boot USB" Tag="MacOsOpenCore" />
+                                    <ComboBoxItem Content="FreeDOS Bootable USB" Tag="FreeDos" />
+                                    <ComboBoxItem Content="Non-Bootable Format Only" Tag="NonBootable" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel x:Name="Row1Col1" Grid.Row="0" Grid.Column="1" Spacing="4">
+                                <TextBlock x:Name="SchemeLabel" Text="Partition Scheme" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="SchemeCombo" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="SchemeCombo_SelectionChanged" AutomationProperties.AutomationId="RufusSchemeCombo" AutomationProperties.Name="Partition scheme">
+                                    <ComboBoxItem Content="MBR (BIOS or UEFI-CSM)" Tag="Mbr" />
+                                    <ComboBoxItem Content="GPT (UEFI non-CSM)" Tag="Gpt" />
+                                    <ComboBoxItem Content="Hybrid MBR + GPT (Dual Boot)" Tag="HybridMbrGpt" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel x:Name="Row1Col2" Grid.Row="0" Grid.Column="2" Spacing="4">
+                                <TextBlock x:Name="TargetSysLabel" Text="Target System" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="TargetSystemCombo" HorizontalAlignment="Stretch" SelectedIndex="1" AutomationProperties.AutomationId="RufusTargetSystemCombo" AutomationProperties.Name="Target system">
+                                    <ComboBoxItem Content="BIOS (or UEFI-CSM)" Tag="BiosOrUefiCsm" />
+                                    <ComboBoxItem Content="UEFI (non-CSM)" Tag="UefiNonCsm" />
+                                    <ComboBoxItem Content="BIOS + UEFI Dual Boot" Tag="BiosAndUefiDual" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <StackPanel x:Name="Row2Col0" Grid.Row="0" Grid.Column="0" Spacing="4">
+                                <TextBlock x:Name="VolLabelTitle" Text="Volume Label" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <TextBox x:Name="VolumeLabelBox" Text="UNIFUS_BOOT" MaxLength="32" AutomationProperties.AutomationId="RufusVolumeLabelBox" AutomationProperties.Name="Volume label" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="Row2Col1" Grid.Row="0" Grid.Column="1" Spacing="4">
+                                <TextBlock x:Name="FsLabel" Text="File System" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="FileSystemCombo" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.AutomationId="RufusFileSystemCombo" AutomationProperties.Name="File system">
+                                    <ComboBoxItem Content="FAT32 (Standard UEFI)" Tag="Fat32" />
+                                    <ComboBoxItem Content="Large FAT32 (&gt;32 GB Unifus Engine)" Tag="LargeFat32" />
+                                    <ComboBoxItem Content="NTFS (+ UEFI:NTFS for &gt;4GB WIM)" Tag="Ntfs" />
+                                    <ComboBoxItem Content="exFAT (Cross-OS / macOS)" Tag="ExFat" />
+                                    <ComboBoxItem Content="UDF" Tag="Udf" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel x:Name="Row2Col2" Grid.Row="0" Grid.Column="2" Spacing="4">
+                                <TextBlock x:Name="ClusterLabel" Text="Cluster Size" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="ClusterSizeCombo" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.AutomationId="RufusClusterSizeCombo" AutomationProperties.Name="Cluster size">
+                                    <ComboBoxItem Content="Default (Auto)" Tag="0" />
+                                    <ComboBoxItem Content="4096 bytes (4 KB)" Tag="4096" />
+                                    <ComboBoxItem Content="8192 bytes (8 KB)" Tag="8192" />
+                                    <ComboBoxItem Content="16384 bytes (16 KB)" Tag="16384" />
+                                    <ComboBoxItem Content="32768 bytes (32 KB)" Tag="32768" />
+                                    <ComboBoxItem Content="65536 bytes (64 KB)" Tag="65536" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Linux Persistence Slider -->
+                        <StackPanel x:Name="PersistencePanel" Spacing="4">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock x:Name="PersistenceLabel" Text="Linux Persistent Partition Size (casper-rw / MB)" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <TextBlock x:Name="PersistenceValueText" Grid.Column="1" Text="0 MB (Disabled)" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                            </Grid>
+                            <Slider x:Name="PersistenceSlider" Minimum="0" Maximum="8192" StepFrequency="256" Value="0" ValueChanged="PersistenceSlider_ValueChanged" AutomationProperties.AutomationId="RufusPersistenceSlider" AutomationProperties.Name="Linux persistent partition size in megabytes" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Section 3: Native Expander (top-level, NOT wrapped in an outer card Border) -->
+                <Expander
+                    x:Name="AdvancedExpander"
+                    Header="Advanced Format &amp; Boot Options (Rufus)"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    IsExpanded="True"
+                    AutomationProperties.AutomationId="RufusAdvancedExpander">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="6" Padding="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="AdvCol0" Grid.Row="0" Grid.Column="0" Spacing="6">
+                            <CheckBox x:Name="QuickFormatCheck" Content="Quick format" IsChecked="True" />
+                            <CheckBox x:Name="ExtendedLabelCheck" Content="Create extended label and icon files" IsChecked="True" />
+                            <CheckBox x:Name="UefiNtfsCheck" Content="Enable UEFI:NTFS companion for &gt;4GB Windows NTFS" IsChecked="True" />
+                            <CheckBox x:Name="SplitWimCheck" Content="Auto-split &gt;4GB install.wim for FAT32" IsChecked="False" />
+                        </StackPanel>
+                        <StackPanel x:Name="AdvCol1" Grid.Row="0" Grid.Column="1" Spacing="6">
+                            <CheckBox x:Name="OldBiosFixCheck" Content="Add fixes for old BIOSes (extra partition / align)" IsChecked="False" />
+                            <CheckBox x:Name="VerifyRawCheck" Content="Verify written sectors after DD raw flash" IsChecked="False" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <CheckBox x:Name="BadBlocksCheck" Content="Check device for bad blocks" IsChecked="False" />
+                                <ComboBox x:Name="BadBlockPassesCombo" Width="100" SelectedIndex="0" AutomationProperties.Name="Bad block check passes">
+                                    <ComboBoxItem Content="1 Pass" Tag="1" />
+                                    <ComboBoxItem Content="2 Passes" Tag="2" />
+                                    <ComboBoxItem Content="4 Passes" Tag="4" />
+                                </ComboBox>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Expander>
+
+                <!-- Section 4: Progress & Primary Action -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock x:Name="ProgressStatusText" Text="READY" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="ProgressSpeedText" Grid.Column="1" Style="{StaticResource UnifusCaptionStyle}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                        </Grid>
+                        <ProgressBar x:Name="FlashProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" CornerRadius="3" AutomationProperties.Name="Flash progress" />
+
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                            <TextBlock x:Name="FooterHintText" Text="MBR BIOS + GPT UEFI ready • Hardware OS-disk protection active" Style="{StaticResource UnifusCaptionStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button x:Name="CancelFlashButton" Grid.Column="1" Content="Cancel" IsEnabled="False" Click="CancelFlashButton_Click" AutomationProperties.AutomationId="RufusCancelButton" />
+                            <Button x:Name="StartFlashButton" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" Padding="20,6" Click="StartFlashButton_Click" AutomationProperties.AutomationId="RufusStartFlashButton">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE768;" FontSize="12" />
+                                    <TextBlock x:Name="StartFlashText" Text="START FLASH" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

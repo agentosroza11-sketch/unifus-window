@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Unifus_App.Pages.MacOsStudioPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="840" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="24,16,24,24" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="12,12,12,16" />
+                        <Setter Target="PersistCol0.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="PersistCol1.(Grid.Row)" Value="1" />
+                        <Setter Target="PersistCol1.(Grid.Column)" Value="0" />
+                        <Setter Target="PersistCol1.(Grid.ColumnSpan)" Value="3" />
+                        <Setter Target="PersistCol2.(Grid.Row)" Value="2" />
+                        <Setter Target="PersistCol2.(Grid.Column)" Value="0" />
+                        <Setter Target="PersistCol2.(Grid.ColumnSpan)" Value="3" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <ScrollViewer x:Name="PageScrollViewer" Padding="24,16,24,24" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="HeaderTitleText"
+                        Text="macOS OpenCore &amp; Cross-OS Studio"
+                        Style="{StaticResource UnifusPageTitleStyle}"
+                        AutomationProperties.AutomationId="StudioHeaderTitle" />
+                    <TextBlock
+                        x:Name="HeaderSubText"
+                        Text="Build GPT + OpenCore EFI macOS Recovery/Installer USBs, create Linux ext4 persistence .dat files, and clone USB drives to raw .img backups."
+                        Style="{StaticResource UnifusSubtitleStyle}" />
+                </StackPanel>
+
+                <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
+
+                <!-- Tool 1: macOS OpenCore USB Builder -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="1. macOS Bootable USB Builder (GPT + 256MB FAT32 OpenCore ESP + macOS Recovery/DMG)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                        <ComboBox x:Name="MacDriveCombo" HorizontalAlignment="Stretch" PlaceholderText="Select target USB drive..." AutomationProperties.AutomationId="StudioMacDriveCombo" AutomationProperties.Name="Target USB drive for macOS" />
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="MacImageBox" IsReadOnly="True" PlaceholderText="Select macOS BaseSystem.dmg / Install.iso / Recovery.dmg..." AutomationProperties.Name="macOS image path" />
+                            <Button Grid.Column="1" Content="Browse DMG / ISO" Click="BrowseMacImage_Click" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="OpenCoreFolderBox" IsReadOnly="True" PlaceholderText="(Optional) Custom OpenCore EFI folder (with BOOTx64.efi, OpenCore.efi, config.plist)..." AutomationProperties.Name="Custom OpenCore EFI folder" />
+                            <Button Grid.Column="1" Content="Select EFI Folder" Click="BrowseOpenCoreFolder_Click" />
+                        </Grid>
+
+                        <Button x:Name="CreateMacUsbButton" Style="{StaticResource AccentButtonStyle}" Click="CreateMacUsbButton_Click" AutomationProperties.AutomationId="StudioCreateMacUsbButton">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE958;" FontSize="12" />
+                                <TextBlock Text="Create macOS + OpenCore Boot USB" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tool 2: Linux Persistence .dat Generator -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="2. Linux ext4 Persistence Image Builder (.dat for Ventoy / Unifus / Ubuntu / Kali / Debian)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" RowSpacing="10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel x:Name="PersistCol0" Grid.Row="0" Grid.Column="0" Spacing="4">
+                                <TextBlock Text="Persistence Label" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <ComboBox x:Name="PersistLabelCombo" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.Name="Persistence label">
+                                    <ComboBoxItem Content="casper-rw (Ubuntu / Mint / Pop!_OS)" Tag="casper-rw" />
+                                    <ComboBoxItem Content="persistence (Debian / Kali)" Tag="persistence" />
+                                    <ComboBoxItem Content="writable (Ubuntu 22.04+)" Tag="writable" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel x:Name="PersistCol1" Grid.Row="0" Grid.Column="1" Spacing="4">
+                                <TextBlock Text="Size (MB)" Style="{StaticResource UnifusFieldLabelStyle}" />
+                                <NumberBox x:Name="PersistSizeBox" Value="1024" Minimum="64" Maximum="16384" SpinButtonPlacementMode="Compact" AutomationProperties.Name="Persistence image size in megabytes" />
+                            </StackPanel>
+                            <StackPanel x:Name="PersistCol2" Grid.Row="0" Grid.Column="2" Spacing="4" VerticalAlignment="Bottom">
+                                <Button x:Name="BuildPersistButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Content="Generate .dat File..." Click="BuildPersistButton_Click" AutomationProperties.AutomationId="StudioBuildPersistButton" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tool 3: USB Backup / Clone to Raw .img -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="3. Backup USB Drive to Raw .img File (Bit-for-Bit Clone)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                        <TextBlock Text="Saves the entire selected USB drive (MBR/GPT + all partitions + bootloaders) to a restorable .img archive." Style="{StaticResource UnifusCaptionStyle}" TextWrapping="Wrap" />
+                        <Button x:Name="BackupUsbButton" Click="BackupUsbButton_Click" AutomationProperties.AutomationId="StudioBackupUsbButton">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE74E;" FontSize="12" />
+                                <TextBlock Text="Save Selected USB to .img..." />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <ProgressBar x:Name="StudioProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" CornerRadius="3" AutomationProperties.Name="Studio operation progress" />
+                <TextBlock x:Name="StudioStatusText" Text="Ready" Style="{StaticResource UnifusCaptionStyle}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -1,0 +1,240 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Unifus.Core.Engines;
+using Unifus.Core.Models;
+using Unifus_App.Dialogs;
+using Unifus_App.Services;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+
+namespace Unifus_App.Pages;
+
+public sealed partial class MacOsStudioPage : Page
+{
+    private readonly AppStateService _state = AppStateService.Instance;
+    private BootImageInfo? _macImage;
+
+    public MacOsStudioPage()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            _state.DrivesRefreshed += OnDrivesRefreshed;
+            _state.Settings.SettingsChanged += OnSettingsChanged;
+            ApplyLocalization();
+            SyncDrives();
+        };
+        Unloaded += (_, _) =>
+        {
+            _state.DrivesRefreshed -= OnDrivesRefreshed;
+            _state.Settings.SettingsChanged -= OnSettingsChanged;
+        };
+    }
+
+    private void OnDrivesRefreshed(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(SyncDrives);
+    private void OnSettingsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(ApplyLocalization);
+
+    private void ApplyLocalization()
+    {
+        HeaderTitleText.Text = _state.T("StudioHeader");
+        HeaderSubText.Text = _state.T("StudioSub");
+    }
+
+    private void SyncDrives()
+    {
+        MacDriveCombo.ItemsSource = null;
+        MacDriveCombo.ItemsSource = _state.Drives;
+        if (_state.SelectedDrive is not null && _state.Drives.Contains(_state.SelectedDrive))
+            MacDriveCombo.SelectedItem = _state.SelectedDrive;
+        else if (_state.Drives.Count > 0)
+            MacDriveCombo.SelectedIndex = 0;
+    }
+
+    private async void BrowseMacImage_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        foreach (string ext in new[] { ".dmg", ".iso", ".raw", ".img" }) picker.FileTypeFilter.Add(ext);
+        if (App.MainWindowInstance is not null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+        MacImageBox.Text = file.Path;
+        try
+        {
+            _macImage = await _state.ImageInspector.InspectAsync(file.Path);
+            StudioStatusText.Text = $"Loaded {_macImage.OsDisplayName} ({_macImage.SizeFormatted})";
+        }
+        catch (Exception ex)
+        {
+            _macImage = null;
+            ShowInfo(InfoBarSeverity.Error, "Image Inspection Error", ex.Message);
+        }
+    }
+
+    private async void BrowseOpenCoreFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        if (App.MainWindowInstance is not null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is not null) OpenCoreFolderBox.Text = folder.Path;
+    }
+
+    private async void CreateMacUsbButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_state.IsOperationBusy)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "Operation In Progress", "Wait for the current USB operation to finish before starting another.");
+            return;
+        }
+
+        var drive = MacDriveCombo.SelectedItem as UsbDriveInfo;
+        if (drive is null)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "No USB Drive Selected", "Select a target USB drive first.");
+            return;
+        }
+        _state.SelectedDrive = drive;
+
+        var confirm = new DiskConfirmDialog(drive, $"macOS OpenCore GPT USB\nEFI Partition: 256 MB FAT32 (OpenCore)\nImage: {_macImage?.FileName ?? "OpenCore EFI only"}")
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+
+        var opts = new RufusFlashOptions
+        {
+            TargetDrive = drive,
+            SourceImage = _macImage,
+            WriteMode = WriteMode.MacOsOpenCore,
+            PartitionScheme = PartitionScheme.Gpt,
+            TargetSystem = TargetSystem.UefiNonCsm,
+            FileSystem = FileSystemType.ExFat,
+            VolumeLabel = "MACOS_BOOT",
+            CustomOpenCoreEfiFolder = string.IsNullOrWhiteSpace(OpenCoreFolderBox.Text) ? null : OpenCoreFolderBox.Text
+        };
+
+        _state.IsOperationBusy = true;
+        CreateMacUsbButton.IsEnabled = false;
+        BackupUsbButton.IsEnabled = false;
+        var prog = new Progress<FlashProgressReport>(r =>
+        {
+            StudioProgressBar.Value = r.Percent;
+            StudioStatusText.Text = r.Message;
+        });
+
+        try
+        {
+            await _state.RufusEngine.FlashAsync(opts, prog);
+            ShowInfo(InfoBarSeverity.Success, "macOS USB Created!", "GPT OpenCore EFI + macOS Recovery layout is ready.");
+            await _state.RefreshDrivesAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, "macOS USB Creation Failed", ex.Message);
+        }
+        finally
+        {
+            _state.IsOperationBusy = false;
+            CreateMacUsbButton.IsEnabled = true;
+            BackupUsbButton.IsEnabled = true;
+        }
+    }
+
+    private async void BuildPersistButton_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileSavePicker();
+        picker.FileTypeChoices.Add("Linux Persistence Image", [".dat"]);
+        string label = (PersistLabelCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "casper-rw";
+        picker.SuggestedFileName = $"{label}_persistence";
+
+        if (App.MainWindowInstance is not null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+
+        var file = await picker.PickSaveFileAsync();
+        if (file is null) return;
+
+        ulong sizeMb = (ulong)Math.Clamp(double.IsNaN(PersistSizeBox.Value) ? 1024 : PersistSizeBox.Value, 64, 16384);
+        BuildPersistButton.IsEnabled = false;
+
+        try
+        {
+            var prog = new Progress<double>(p => StudioProgressBar.Value = p);
+            await PersistenceFileBuilder.CreateExtPersistenceImageAsync(file.Path, sizeMb, label, prog);
+            StudioStatusText.Text = $"Created {sizeMb} MB ext4 persistence file '{file.Name}' (label: {label}).";
+            ShowInfo(InfoBarSeverity.Success, "Persistence File Ready", $"Saved {sizeMb} MB '{label}' persistence image to {file.Path}");
+            _state.LogSuccess("Persistence", $"Created {sizeMb} MB ext4 persistence image '{file.Path}' (label={label}).");
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, "Persistence Build Error", ex.Message);
+        }
+        finally
+        {
+            BuildPersistButton.IsEnabled = true;
+        }
+    }
+
+    private async void BackupUsbButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_state.IsOperationBusy)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "Operation In Progress", "Wait for the current USB operation to finish before starting a backup.");
+            return;
+        }
+
+        var drive = MacDriveCombo.SelectedItem as UsbDriveInfo;
+        if (drive is null)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "No USB Drive Selected", "Select a USB drive to back up.");
+            return;
+        }
+        _state.SelectedDrive = drive;
+
+        var picker = new FileSavePicker();
+        picker.FileTypeChoices.Add("Raw Disk Image", [".img"]);
+        picker.SuggestedFileName = $"unifus_backup_disk{drive.PhysicalDriveNumber}";
+        if (App.MainWindowInstance is not null)
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(App.MainWindowInstance));
+
+        var file = await picker.PickSaveFileAsync();
+        if (file is null) return;
+
+        _state.IsOperationBusy = true;
+        BackupUsbButton.IsEnabled = false;
+        CreateMacUsbButton.IsEnabled = false;
+        var prog = new Progress<FlashProgressReport>(r =>
+        {
+            StudioProgressBar.Value = r.Percent;
+            StudioStatusText.Text = $"{r.Message} {r.SpeedFormatted}";
+        });
+
+        try
+        {
+            await _state.RufusEngine.BackupUsbToImageAsync(drive, file.Path, prog);
+            ShowInfo(InfoBarSeverity.Success, "USB Backup Complete", $"Saved full raw image to {file.Path}");
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, "Backup Failed", ex.Message);
+        }
+        finally
+        {
+            _state.IsOperationBusy = false;
+            BackupUsbButton.IsEnabled = true;
+            CreateMacUsbButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowInfo(InfoBarSeverity severity, string title, string message)
+    {
+        StatusInfoBar.Severity = severity;
+        StatusInfoBar.Title = title;
+        StatusInfoBar.Message = message;
+        StatusInfoBar.IsOpen = true;
+    }
+}

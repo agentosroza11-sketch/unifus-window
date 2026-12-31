@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Product>Unifus</Product>
+    <Version>1.1.0</Version>
+    <Company>agentech</Company>
+    <Authors>agentos</Authors>
+    <Copyright>Copyright © by agentech — Developed by agentos</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="11.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unifus.Tests" />
+  </ItemGroup>
+
+</Project>

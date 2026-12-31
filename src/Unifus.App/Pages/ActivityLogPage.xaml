@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Unifus_App.Pages.ActivityLogPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="840" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="24,16,24,24" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="12,12,12,16" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <ScrollViewer x:Name="PageScrollViewer" Padding="24,16,24,24" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="16" MaxWidth="980" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="HeaderTitleText"
+                        Text="Operation Activity Log &amp; Live MBR/GPT Inspector"
+                        Style="{StaticResource UnifusPageTitleStyle}"
+                        AutomationProperties.AutomationId="LogsHeaderTitle" />
+                    <TextBlock
+                        x:Name="HeaderSubText"
+                        Text="Inspect live partition tables (MBR / GPT / Hybrid / EFI) from connected USB drives and export operation logs."
+                        Style="{StaticResource UnifusSubtitleStyle}" />
+                </StackPanel>
+
+                <!-- Live MBR / GPT Disk Partition Map -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <TextBlock Text="Live USB Partition Table Inspector (MBR / GPT / ESP)" Style="{StaticResource UnifusSectionTitleStyle}" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Content="Read Raw Sectors (Admin)" Click="InspectRawButton_Click" AutomationProperties.AutomationId="LogsReadRawButton" />
+                        </Grid>
+
+                        <ComboBox x:Name="InspectDriveCombo" HorizontalAlignment="Stretch" SelectionChanged="InspectDriveCombo_SelectionChanged" AutomationProperties.AutomationId="LogsInspectDriveCombo" AutomationProperties.Name="USB drive to inspect" />
+                        <TextBlock x:Name="DiskMetaSummaryText" Style="{StaticResource UnifusCaptionStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+
+                        <ListView x:Name="PartitionsListView" MaxHeight="200" SelectionMode="None" AutomationProperties.Name="Drive partitions">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="56,*,150,96" ColumnSpacing="10" Padding="4,3">
+                                        <TextBlock Text="{Binding DriveLetter}" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding TypeDescription}" Style="{StaticResource UnifusCaptionStyle}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding FileSystem}" VerticalAlignment="Center" Style="{StaticResource UnifusMonoStyle}" />
+                                        <TextBlock Grid.Column="3" Text="{Binding SizeFormatted}" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource UnifusMonoStyle}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+
+                <!-- Structured Operation Log -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Real-Time Operation Log" Style="{StaticResource UnifusSectionTitleStyle}" VerticalAlignment="Center" />
+                            <CommandBar Grid.Column="1" Background="Transparent" DefaultLabelPosition="Right" OverflowButtonVisibility="Collapsed">
+                                <AppBarButton Label="Export Log..." Click="ExportLogButton_Click" AutomationProperties.AutomationId="LogsExportButton">
+                                    <AppBarButton.Icon>
+                                        <FontIcon Glyph="&#xE74E;" />
+                                    </AppBarButton.Icon>
+                                </AppBarButton>
+                                <AppBarButton Label="Clear" Click="ClearLogButton_Click" AutomationProperties.AutomationId="LogsClearButton">
+                                    <AppBarButton.Icon>
+                                        <FontIcon Glyph="&#xE74D;" />
+                                    </AppBarButton.Icon>
+                                </AppBarButton>
+                            </CommandBar>
+                        </Grid>
+
+                        <ListView x:Name="LogListView" MinHeight="200" MaxHeight="340" SelectionMode="None" AutomationProperties.AutomationId="LogsListView" AutomationProperties.Name="Operation activity log">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding FormattedLine}" Style="{StaticResource UnifusMonoStyle}" TextWrapping="Wrap" Padding="2,2" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

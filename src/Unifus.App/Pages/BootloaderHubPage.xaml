@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Unifus_App.Pages.BootloaderHubPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup>
+                <VisualState x:Name="WideState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="840" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="24,16,24,24" />
+                    </VisualState.Setters>
+                </VisualState>
+                <VisualState x:Name="CompactState">
+                    <VisualState.StateTriggers>
+                        <AdaptiveTrigger MinWindowWidth="0" />
+                    </VisualState.StateTriggers>
+                    <VisualState.Setters>
+                        <Setter Target="PageScrollViewer.Padding" Value="12,12,12,16" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
+        <ScrollViewer x:Name="PageScrollViewer" Padding="24,16,24,24" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="18" MaxWidth="980" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        x:Name="HeaderTitleText"
+                        Text="Bootloader Payloads &amp; Official OS ISO Hub"
+                        Style="{StaticResource UnifusPageTitleStyle}"
+                        AutomationProperties.AutomationId="HubHeaderTitle" />
+                    <TextBlock
+                        x:Name="HeaderSubText"
+                        Text="Sync UEFI:NTFS, GRUB2 EFI, iPXE wimboot, OpenCore EFI payloads, open official OS ISO downloads, and verify image checksums."
+                        Style="{StaticResource UnifusSubtitleStyle}" />
+                </StackPanel>
+
+                <InfoBar x:Name="StatusInfoBar" IsOpen="False" IsClosable="True" />
+
+                <!-- Section 1: Bootloader Payloads (no outer double-card border wrapping item cards) -->
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Bootloader Payloads Cache" Style="{StaticResource UnifusSectionTitleStyle}" />
+                            <TextBlock x:Name="CacheDirText" Style="{StaticResource UnifusCaptionStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Open Cache Folder" Click="OpenCacheFolder_Click" AutomationProperties.AutomationId="HubOpenCacheButton" />
+                    </Grid>
+                    <StackPanel x:Name="PayloadsContainer" Spacing="6" />
+                </StackPanel>
+
+                <!-- Section 2: Official OS ISO Catalog (no outer double-card border wrapping item cards) -->
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Official OS ISO Download Directory (Windows, Linux, macOS, BSD, Rescue)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                    <StackPanel x:Name="CatalogContainer" Spacing="6" />
+                </StackPanel>
+
+                <!-- Section 3: Standalone Image Checksum Verifier -->
+                <Border Style="{StaticResource UnifusSurfaceStyle}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Image Hash &amp; Integrity Verifier (MD5 / SHA-1 / SHA-256 / SHA-512)" Style="{StaticResource UnifusSectionTitleStyle}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="ExpectedHashBox" PlaceholderText="(Optional) Paste expected SHA-256 / MD5 hash to compare..." FontFamily="{StaticResource UnifusMonoFontFamily}" AutomationProperties.AutomationId="HubExpectedHashBox" AutomationProperties.Name="Expected hash value" />
+                            <Button x:Name="VerifyFileButton" Grid.Column="1" Style="{StaticResource AccentButtonStyle}" Content="Select File &amp; Verify..." Click="VerifyFileButton_Click" AutomationProperties.AutomationId="HubVerifyFileButton" />
+                        </Grid>
+                        <ProgressBar x:Name="HashProgressBar" Minimum="0" Maximum="100" Value="0" Height="6" CornerRadius="3" AutomationProperties.Name="Hash verification progress" />
+                        <TextBox x:Name="HashOutputBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="{StaticResource UnifusMonoFontFamily}" MinHeight="88" PlaceholderText="Computed hashes will appear here..." AutomationProperties.Name="Computed hashes output" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>
