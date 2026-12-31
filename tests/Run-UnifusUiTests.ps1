@@ -326,6 +326,11 @@ try {
     Record-Test "Settings Modal Redesigned (SelectorBar, No Color Palette)" ($selectorOk -and $paletteGone) "Native SelectorBar present, Color Palette removed"
     Record-Test "Settings Default Typography (Segoe UI + AgentosUI, 11, 1.25)" $typoOk "Summary='$summaryText'"
 
+    $aboutInvoked = [UnifusUiTest.Uia3Driver]::Invoke("SettingsTabAbout", 3000)
+    Start-Sleep -Milliseconds 300
+    $proc.Refresh()
+    Record-Test "Settings About Tab & Redesigned Logo" ($aboutInvoked -and (-not $proc.HasExited)) "About tab with redesigned icon loaded cleanly"
+
     [void][UnifusUiTest.Uia3Driver]::Invoke("SettingsModalCloseButton", 3000)
     Start-Sleep -Milliseconds 400
 

@@ -14,6 +14,9 @@ public sealed partial class RufusFlashPage : Page
     private readonly AppStateService _state = AppStateService.Instance;
     private BootImageInfo? _selectedImage;
     private CancellationTokenSource? _cts;
+    private bool _defaultsApplied;
+    private bool _syncingUi;
+    private bool _isDialogOpen;
 
     public RufusFlashPage()
     {
@@ -22,23 +25,30 @@ public sealed partial class RufusFlashPage : Page
         Unloaded += RufusFlashPage_Unloaded;
     }
 
-    private bool _defaultsApplied;
-
     private void RufusFlashPage_Loaded(object sender, RoutedEventArgs e)
     {
         _state.DrivesRefreshed += OnDrivesRefreshed;
         _state.Settings.SettingsChanged += OnSettingsChanged;
-        ListUsbHddCheck.IsChecked = _state.Settings.Current.ListUsbHardDrives;
-        VerifyRawCheck.IsChecked = _state.Settings.Current.VerifyRawWritesByDefault;
-        if (!_defaultsApplied)
+        _syncingUi = true;
+        try
         {
-            SchemeCombo.SelectedIndex = _state.Settings.Current.DefaultPartitionScheme switch
+            ListUsbHddCheck.IsChecked = _state.Settings.Current.ListUsbHardDrives;
+            if (!_defaultsApplied)
             {
-                PartitionScheme.Mbr => 0,
-                PartitionScheme.Gpt => 1,
-                _ => 2
-            };
-            _defaultsApplied = true;
+                VerifyRawCheck.IsChecked = _state.Settings.Current.VerifyRawWritesByDefault;
+                SchemeCombo.SelectedIndex = _state.Settings.Current.DefaultPartitionScheme switch
+                {
+                    PartitionScheme.Mbr => 0,
+                    PartitionScheme.Gpt => 1,
+                    _ => 2
+                };
+                _defaultsApplied = true;
+            }
+            BadBlockPassesCombo.IsEnabled = BadBlocksCheck.IsChecked == true;
+        }
+        finally
+        {
+            _syncingUi = false;
         }
         ApplyLocalization();
         SyncDrivesUi();
@@ -51,7 +61,19 @@ public sealed partial class RufusFlashPage : Page
     }
 
     private void OnDrivesRefreshed(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(SyncDrivesUi);
-    private void OnSettingsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(ApplyLocalization);
+    private void OnSettingsChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() =>
+    {
+        _syncingUi = true;
+        try
+        {
+            ListUsbHddCheck.IsChecked = _state.Settings.Current.ListUsbHardDrives;
+        }
+        finally
+        {
+            _syncingUi = false;
+        }
+        ApplyLocalization();
+    });
 
     private void ApplyLocalization()
     {
@@ -62,9 +84,26 @@ public sealed partial class RufusFlashPage : Page
         ListUsbHddCheck.Content = _state.T("ListUsbHdd");
         BootSelectLabel.Text = _state.T("BootSelection");
         SelectImageBtnText.Text = _state.T("SelectImage");
+        CheckHashBtnText.Text = _state.T("ChecksumBtn");
         WinCustomizeBtnText.Text = _state.T("WinCustomizeBtn");
+        WriteModeLabel.Text = _state.T("ImageOption");
+        SchemeLabel.Text = _state.T("PartitionScheme");
+        TargetSysLabel.Text = _state.T("TargetSystem");
+        VolLabelTitle.Text = _state.T("VolumeLabel");
+        FsLabel.Text = _state.T("FileSystem");
+        ClusterLabel.Text = _state.T("ClusterSize");
+        PersistenceLabel.Text = _state.T("PersistenceLabel");
+        AdvancedExpander.Header = _state.T("AdvancedOptions");
+        QuickFormatCheck.Content = _state.T("QuickFormat");
+        ExtendedLabelCheck.Content = _state.T("ExtendedLabel");
+        UefiNtfsCheck.Content = _state.T("UefiNtfs");
+        SplitWimCheck.Content = _state.T("SplitWim");
+        OldBiosFixCheck.Content = _state.T("OldBiosFix");
+        VerifyRawCheck.Content = _state.T("VerifyWrite");
+        BadBlocksCheck.Content = _state.T("CheckBadBlocks");
         StartFlashText.Text = _state.T("StartFlash");
         CancelFlashButton.Content = _state.T("CancelOp");
+        DriveComboBox.PlaceholderText = _state.T("NoUsbFound");
         if (!_state.IsOperationBusy) ProgressStatusText.Text = _state.T("ReadyStatus");
     }
 
@@ -109,6 +148,7 @@ public sealed partial class RufusFlashPage : Page
 
     private async void ListUsbHddCheck_Changed(object sender, RoutedEventArgs e)
     {
+        if (_syncingUi) return;
         bool val = ListUsbHddCheck.IsChecked == true;
         if (_state.Settings.Current.ListUsbHardDrives != val)
         {
@@ -230,12 +270,21 @@ public sealed partial class RufusFlashPage : Page
 
     private async void WinCustomizeButton_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new WindowsCustomizeDialog(_state.WindowsCustomize)
+        if (_isDialogOpen || XamlRoot is null) return;
+        _isDialogOpen = true;
+        try
         {
-            XamlRoot = XamlRoot,
-            RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
-        };
-        await dialog.ShowAsync();
+            var dialog = new WindowsCustomizeDialog(_state.WindowsCustomize)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
+            };
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
     }
 
     private void WriteModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -245,6 +294,29 @@ public sealed partial class RufusFlashPage : Page
         FileSystemCombo.IsEnabled = !isDd;
         ClusterSizeCombo.IsEnabled = !isDd;
         VolumeLabelBox.IsEnabled = !isDd;
+
+        if (WriteModeCombo.SelectedIndex == 3) // macOS OpenCore
+        {
+            SchemeCombo.SelectedIndex = 1; // GPT
+            TargetSystemCombo.SelectedIndex = 1; // UEFI
+            FileSystemCombo.SelectedIndex = 3; // exFAT
+        }
+    }
+
+    private void FileSystemCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SplitWimCheck is null || _selectedImage is null) return;
+        bool isFat32 = FileSystemCombo.SelectedIndex is 0 or 1;
+        if (isFat32 && _selectedImage.HasLargeInstallWim)
+        {
+            SplitWimCheck.IsChecked = true;
+        }
+    }
+
+    private void BadBlocksCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (BadBlockPassesCombo is not null)
+            BadBlockPassesCombo.IsEnabled = BadBlocksCheck.IsChecked == true;
     }
 
     private void SchemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -267,6 +339,13 @@ public sealed partial class RufusFlashPage : Page
 
     private async void StartFlashButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_state.IsOperationBusy)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "Operation In Progress", "Wait for the current USB operation to finish before starting another.");
+            return;
+        }
+        if (_isDialogOpen || XamlRoot is null) return;
+
         var drive = DriveComboBox.SelectedItem as UsbDriveInfo;
         if (drive is null)
         {
@@ -324,13 +403,23 @@ public sealed partial class RufusFlashPage : Page
         };
 
         string summary = $"Mode: {mode}\nPartition: {scheme} ({targetSys})\nFile System: {fsType} • Label: {VolumeLabelBox.Text}\nImage: {_selectedImage?.FileName ?? "None (Format/FreeDOS)"}";
-        var confirm = new DiskConfirmDialog(drive, summary)
+        ContentDialogResult confirmResult;
+        _isDialogOpen = true;
+        try
         {
-            XamlRoot = XamlRoot,
-            RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
-        };
+            var confirm = new DiskConfirmDialog(drive, summary)
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
+            };
+            confirmResult = await confirm.ShowAsync();
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
 
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        if (confirmResult != ContentDialogResult.Primary)
             return;
 
         var options = new RufusFlashOptions

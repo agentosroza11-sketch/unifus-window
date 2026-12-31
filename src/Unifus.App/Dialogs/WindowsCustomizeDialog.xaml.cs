@@ -21,7 +21,23 @@ public sealed partial class WindowsCustomizeDialog : ContentDialog
         RegionalCheck.IsChecked = options.UseSameRegionalOptions;
         TelemetryCheck.IsChecked = options.DisableDataCollection;
         BitLockerCheck.IsChecked = options.DisableBitLockerAutoEncryption;
+        UpdateControlStates();
     }
+
+    private void UpdateControlStates()
+    {
+        bool enabled = EnableCustomizeToggle.IsOn;
+        BypassTpmCheck.IsEnabled = enabled;
+        BypassMsaCheck.IsEnabled = enabled;
+        LocalAccountCheck.IsEnabled = enabled;
+        LocalUsernameBox.IsEnabled = enabled && LocalAccountCheck.IsChecked == true;
+        RegionalCheck.IsEnabled = enabled;
+        TelemetryCheck.IsEnabled = enabled;
+        BitLockerCheck.IsEnabled = enabled;
+    }
+
+    private void EnableCustomizeToggle_Toggled(object sender, RoutedEventArgs e) => UpdateControlStates();
+    private void LocalAccountCheck_Changed(object sender, RoutedEventArgs e) => UpdateControlStates();
 
     private void WindowsCustomizeDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
     {

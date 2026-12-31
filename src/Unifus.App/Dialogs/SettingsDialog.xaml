@@ -284,12 +284,21 @@
                 <!-- Section 3: About -->
                 <StackPanel x:Name="AboutPanel" Spacing="10" Visibility="Collapsed">
                     <Border Style="{StaticResource UnifusSettingsRowStyle}">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="Unifus v1.1.0" Style="{StaticResource UnifusPageTitleStyle}" />
-                            <TextBlock
-                                Text="Universal USB Boot Flash Creator supporting MBR BIOS, GPT UEFI, Hybrid Dual Boot, Large FAT32 (>32GB), NTFS + UEFI:NTFS, DD Raw, Windows 11 Experience Bypass, Linux Persistence, and macOS OpenCore."
-                                Style="{StaticResource UnifusSubtitleStyle}" />
-                        </StackPanel>
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                            <Image
+                                Grid.Column="0"
+                                Source="ms-appx:///Assets/AppIcon.png"
+                                Width="52"
+                                Height="52"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="Unifus v1.2.0" Style="{StaticResource UnifusPageTitleStyle}" />
+                                <TextBlock
+                                    Text="Universal USB Boot Flash Creator supporting MBR BIOS, GPT UEFI, Hybrid Dual Boot, Large FAT32 (>32GB), NTFS + UEFI:NTFS, DD Raw, Windows 11 Experience Bypass, Linux Persistence, and macOS OpenCore."
+                                    Style="{StaticResource UnifusSubtitleStyle}" />
+                            </StackPanel>
+                        </Grid>
                     </Border>
 
                     <Border Style="{StaticResource UnifusSettingsRowStyle}">

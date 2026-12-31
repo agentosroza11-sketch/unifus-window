@@ -13,6 +13,8 @@ public sealed partial class MacOsStudioPage : Page
 {
     private readonly AppStateService _state = AppStateService.Instance;
     private BootImageInfo? _macImage;
+    private CancellationTokenSource? _cts;
+    private bool _isDialogOpen;
 
     public MacOsStudioPage()
     {
@@ -38,6 +40,27 @@ public sealed partial class MacOsStudioPage : Page
     {
         HeaderTitleText.Text = _state.T("StudioHeader");
         HeaderSubText.Text = _state.T("StudioSub");
+        StudioCancelButton.Content = _state.T("CancelOp");
+    }
+
+    private void MacDriveCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (MacDriveCombo.SelectedItem is UsbDriveInfo drive)
+            _state.SelectedDrive = drive;
+    }
+
+    private void StudioCancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        _cts?.Cancel();
+    }
+
+    private void SetStudioBusy(bool busy)
+    {
+        _state.IsOperationBusy = busy;
+        CreateMacUsbButton.IsEnabled = !busy;
+        BackupUsbButton.IsEnabled = !busy;
+        BuildPersistButton.IsEnabled = !busy;
+        StudioCancelButton.IsEnabled = busy;
     }
 
     private void SyncDrives()
@@ -90,6 +113,7 @@ public sealed partial class MacOsStudioPage : Page
             ShowInfo(InfoBarSeverity.Warning, "Operation In Progress", "Wait for the current USB operation to finish before starting another.");
             return;
         }
+        if (_isDialogOpen || XamlRoot is null) return;
 
         var drive = MacDriveCombo.SelectedItem as UsbDriveInfo;
         if (drive is null)
@@ -99,12 +123,22 @@ public sealed partial class MacOsStudioPage : Page
         }
         _state.SelectedDrive = drive;
 
-        var confirm = new DiskConfirmDialog(drive, $"macOS OpenCore GPT USB\nEFI Partition: 256 MB FAT32 (OpenCore)\nImage: {_macImage?.FileName ?? "OpenCore EFI only"}")
+        ContentDialogResult confirmResult;
+        _isDialogOpen = true;
+        try
         {
-            XamlRoot = XamlRoot,
-            RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
-        };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            var confirm = new DiskConfirmDialog(drive, $"macOS OpenCore GPT USB\nEFI Partition: 256 MB FAT32 (OpenCore)\nImage: {_macImage?.FileName ?? "OpenCore EFI only"}")
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = App.MainWindowInstance?.CurrentRequestedTheme ?? ElementTheme.Default
+            };
+            confirmResult = await confirm.ShowAsync();
+        }
+        finally
+        {
+            _isDialogOpen = false;
+        }
+        if (confirmResult != ContentDialogResult.Primary) return;
 
         var opts = new RufusFlashOptions
         {
@@ -118,9 +152,8 @@ public sealed partial class MacOsStudioPage : Page
             CustomOpenCoreEfiFolder = string.IsNullOrWhiteSpace(OpenCoreFolderBox.Text) ? null : OpenCoreFolderBox.Text
         };
 
-        _state.IsOperationBusy = true;
-        CreateMacUsbButton.IsEnabled = false;
-        BackupUsbButton.IsEnabled = false;
+        SetStudioBusy(true);
+        _cts = new CancellationTokenSource();
         var prog = new Progress<FlashProgressReport>(r =>
         {
             StudioProgressBar.Value = r.Percent;
@@ -129,24 +162,36 @@ public sealed partial class MacOsStudioPage : Page
 
         try
         {
-            await _state.RufusEngine.FlashAsync(opts, prog);
+            await _state.RufusEngine.FlashAsync(opts, prog, _cts.Token);
             ShowInfo(InfoBarSeverity.Success, "macOS USB Created!", "GPT OpenCore EFI + macOS Recovery layout is ready.");
             await _state.RefreshDrivesAsync();
         }
+        catch (OperationCanceledException)
+        {
+            StudioStatusText.Text = "Operation cancelled.";
+            ShowInfo(InfoBarSeverity.Warning, "Cancelled", "macOS USB creation was cancelled.");
+        }
         catch (Exception ex)
         {
+            StudioProgressBar.Value = 0;
             ShowInfo(InfoBarSeverity.Error, "macOS USB Creation Failed", ex.Message);
         }
         finally
         {
-            _state.IsOperationBusy = false;
-            CreateMacUsbButton.IsEnabled = true;
-            BackupUsbButton.IsEnabled = true;
+            SetStudioBusy(false);
+            _cts?.Dispose();
+            _cts = null;
         }
     }
 
     private async void BuildPersistButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_state.IsOperationBusy)
+        {
+            ShowInfo(InfoBarSeverity.Warning, "Operation In Progress", "Wait for the current operation to finish before building a persistence file.");
+            return;
+        }
+
         var picker = new FileSavePicker();
         picker.FileTypeChoices.Add("Linux Persistence Image", [".dat"]);
         string label = (PersistLabelCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "casper-rw";
@@ -159,23 +204,32 @@ public sealed partial class MacOsStudioPage : Page
         if (file is null) return;
 
         ulong sizeMb = (ulong)Math.Clamp(double.IsNaN(PersistSizeBox.Value) ? 1024 : PersistSizeBox.Value, 64, 16384);
-        BuildPersistButton.IsEnabled = false;
+        SetStudioBusy(true);
+        _cts = new CancellationTokenSource();
 
         try
         {
             var prog = new Progress<double>(p => StudioProgressBar.Value = p);
-            await PersistenceFileBuilder.CreateExtPersistenceImageAsync(file.Path, sizeMb, label, prog);
+            await PersistenceFileBuilder.CreateExtPersistenceImageAsync(file.Path, sizeMb, label, prog, _cts.Token);
             StudioStatusText.Text = $"Created {sizeMb} MB ext4 persistence file '{file.Name}' (label: {label}).";
             ShowInfo(InfoBarSeverity.Success, "Persistence File Ready", $"Saved {sizeMb} MB '{label}' persistence image to {file.Path}");
             _state.LogSuccess("Persistence", $"Created {sizeMb} MB ext4 persistence image '{file.Path}' (label={label}).");
         }
+        catch (OperationCanceledException)
+        {
+            StudioStatusText.Text = "Operation cancelled.";
+            ShowInfo(InfoBarSeverity.Warning, "Cancelled", "Persistence file creation was cancelled.");
+        }
         catch (Exception ex)
         {
+            StudioProgressBar.Value = 0;
             ShowInfo(InfoBarSeverity.Error, "Persistence Build Error", ex.Message);
         }
         finally
         {
-            BuildPersistButton.IsEnabled = true;
+            SetStudioBusy(false);
+            _cts?.Dispose();
+            _cts = null;
         }
     }
 
@@ -204,9 +258,8 @@ public sealed partial class MacOsStudioPage : Page
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
 
-        _state.IsOperationBusy = true;
-        BackupUsbButton.IsEnabled = false;
-        CreateMacUsbButton.IsEnabled = false;
+        SetStudioBusy(true);
+        _cts = new CancellationTokenSource();
         var prog = new Progress<FlashProgressReport>(r =>
         {
             StudioProgressBar.Value = r.Percent;
@@ -215,18 +268,24 @@ public sealed partial class MacOsStudioPage : Page
 
         try
         {
-            await _state.RufusEngine.BackupUsbToImageAsync(drive, file.Path, prog);
+            await _state.RufusEngine.BackupUsbToImageAsync(drive, file.Path, prog, _cts.Token);
             ShowInfo(InfoBarSeverity.Success, "USB Backup Complete", $"Saved full raw image to {file.Path}");
+        }
+        catch (OperationCanceledException)
+        {
+            StudioStatusText.Text = "Backup cancelled.";
+            ShowInfo(InfoBarSeverity.Warning, "Cancelled", "USB backup was cancelled.");
         }
         catch (Exception ex)
         {
+            StudioProgressBar.Value = 0;
             ShowInfo(InfoBarSeverity.Error, "Backup Failed", ex.Message);
         }
         finally
         {
-            _state.IsOperationBusy = false;
-            BackupUsbButton.IsEnabled = true;
-            CreateMacUsbButton.IsEnabled = true;
+            SetStudioBusy(false);
+            _cts?.Dispose();
+            _cts = null;
         }
     }
 

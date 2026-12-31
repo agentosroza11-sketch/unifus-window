@@ -975,4 +975,131 @@ public sealed class UnifusCoreTests
         var log = new OperationLogEntry { Severity = LogSeverity.Success, Category = "Test", Message = "Done" };
         Assert.Contains("[SUCCESS] [Test] Done", log.FormattedLine);
     }
+
+    [Fact]
+    public void Fat32Formatter_WriteFat32Structures_ZeroesStaleFatSectors()
+    {
+        var meta = Fat32Formatter.BuildFat32Structures(66_600, "CLEAN_FAT");
+        long totalRequired = 1024L + ((long)(meta.ReservedSectors + (2 * meta.SectorsPerFat) + meta.SectorsPerCluster) * 512L);
+        byte[] dirty = new byte[totalRequired];
+        Array.Fill(dirty, (byte)0xAA);
+
+        using var ms = new MemoryStream(dirty);
+        Fat32Formatter.WriteFat32Structures(ms, partitionOffsetBytes: 1024, meta);
+
+        // Verify OEM name updated and FAT1/FAT2 sectors after sector 0 are completely zeroed
+        Assert.Equal("UNIFUS12", Encoding.ASCII.GetString(dirty, 1024 + 3, 8));
+
+        long fat1Sec1 = 1024L + ((meta.ReservedSectors + 1L) * 512L);
+        long fat2Sec1 = 1024L + ((meta.ReservedSectors + meta.SectorsPerFat + 1L) * 512L);
+        Assert.Equal(0, dirty[fat1Sec1]);
+        Assert.Equal(0, dirty[fat1Sec1 + 511]);
+        Assert.Equal(0, dirty[fat2Sec1]);
+        Assert.Equal(0, dirty[fat2Sec1 + 511]);
+    }
+
+    [Fact]
+    public async Task Iso9660Inspector_DualPvdAndJoliet_DoesNotDoubleCountFileSize()
+    {
+        string tmpIso = Path.Combine(Path.GetTempPath(), $"unifus_joliet_{Guid.NewGuid():N}.iso");
+        try
+        {
+            // Layout: PVD (16) -> Joliet SVD (17) -> Terminator (18) -> PVD Root (20) -> PVD SOURCES (21) -> Joliet Root (22) -> Joliet SOURCES (23)
+            byte[] iso = new byte[24 * 2048];
+
+            // Sector 16: PVD
+            int pvd = 16 * 2048;
+            iso[pvd] = 0x01;
+            Encoding.ASCII.GetBytes("CD001", iso.AsSpan(pvd + 1, 5));
+            Encoding.ASCII.GetBytes("WIN11_DUAL_TREE                 ", iso.AsSpan(pvd + 40, 32));
+            BinaryPrimitives.WriteUInt32LittleEndian(iso.AsSpan(pvd + 156 + 2, 4), 20);
+            BinaryPrimitives.WriteUInt32LittleEndian(iso.AsSpan(pvd + 156 + 10, 4), 2048);
+
+            // Sector 17: Joliet SVD (%/@ escape sequence at 88..90)
+            int svd = 17 * 2048;
+            iso[svd] = 0x02;
+            Encoding.ASCII.GetBytes("CD001", iso.AsSpan(svd + 1, 5));
+            iso[svd + 88] = 0x25; iso[svd + 89] = 0x2F; iso[svd + 90] = 0x45;
+            BinaryPrimitives.WriteUInt32LittleEndian(iso.AsSpan(svd + 156 + 2, 4), 22);
+            BinaryPrimitives.WriteUInt32LittleEndian(iso.AsSpan(svd + 156 + 10, 4), 2048);
+
+            // Sector 18: Terminator
+            int term = 18 * 2048;
+            iso[term] = 0xFF;
+            Encoding.ASCII.GetBytes("CD001", iso.AsSpan(term + 1, 5));
+
+            // Sector 20 & 21: PVD tree (2.5 GB install.wim)
+            WriteIsoDirRecord(iso, 20 * 2048, "SOURCES", extentLba: 21, dataLen: 2048, flags: 0x02);
+            WriteIsoDirRecord(iso, 21 * 2048, "INSTALL.WIM;1", extentLba: 24, dataLen: 2_500_000_000u, flags: 0x00);
+
+            // Sector 22 & 23: Joliet UTF-16BE tree (same 2.5 GB install.wim)
+            WriteJolietDirRecord(iso, 22 * 2048, "sources", extentLba: 23, dataLen: 2048, flags: 0x02);
+            WriteJolietDirRecord(iso, 23 * 2048, "install.wim;1", extentLba: 24, dataLen: 2_500_000_000u, flags: 0x00);
+
+            await File.WriteAllBytesAsync(tmpIso, iso);
+
+            var inspector = new Iso9660Inspector();
+            var info = await inspector.InspectAsync(tmpIso);
+
+            Assert.Equal(OsFamily.Windows, info.DetectedOs);
+            Assert.Equal(2_500_000_000UL, info.LargestFileBytes);
+            Assert.False(info.HasLargeInstallWim);
+            Assert.Equal(FileSystemType.Fat32, info.RecommendedFileSystem);
+        }
+        finally
+        {
+            if (File.Exists(tmpIso)) File.Delete(tmpIso);
+        }
+    }
+
+    private static int WriteJolietDirRecord(byte[] buf, int offset, string name, uint extentLba, uint dataLen, byte flags)
+    {
+        byte[] nameBytes = Encoding.BigEndianUnicode.GetBytes(name);
+        int len = 33 + nameBytes.Length;
+        if (len % 2 != 0) len++;
+        buf[offset] = (byte)len;
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(offset + 2, 4), extentLba);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(offset + 10, 4), dataLen);
+        buf[offset + 25] = flags;
+        buf[offset + 32] = (byte)nameBytes.Length;
+        Array.Copy(nameBytes, 0, buf, offset + 33, nameBytes.Length);
+        return len;
+    }
+
+    [Fact]
+    public void RufusFlashEngine_BuildHybridMbrSectorAndOpenCoreHelpersWork()
+    {
+        var gptParts = new List<PartitionEntryInfo>
+        {
+            new() { Index = 1, Name = "UNIFUS_BOOT", StartLba = 2048, SectorCount = 60_000_000, IsEfiSystem = false },
+            new() { Index = 2, Name = "UEFI_NTFS", StartLba = 60_002_048, SectorCount = 4096, IsEfiSystem = true }
+        };
+
+        byte[] hybridMbr = RufusFlashEngine.BuildHybridMbrSector(gptParts, FileSystemType.Ntfs);
+        Assert.Equal(512, hybridMbr.Length);
+        Assert.Equal(0x55, hybridMbr[510]);
+        Assert.Equal(0xAA, hybridMbr[511]);
+        Assert.Equal(MbrGptBuilder.MbrTypeGptProtective, hybridMbr[446 + 4]);
+        Assert.Equal(0x80, hybridMbr[446 + 16]); // Active primary mirrored entry
+        Assert.Equal(MbrGptBuilder.MbrTypeNtfsExFat, hybridMbr[446 + 16 + 4]);
+        Assert.Equal(MbrGptBuilder.MbrTypeEfiSystem, hybridMbr[446 + 32 + 4]);
+
+        string tmpDir = CreateTempDir();
+        try
+        {
+            string parentWithEfi = Path.Combine(tmpDir, "pkg");
+            string nestedEfi = Path.Combine(parentWithEfi, "EFI");
+            Directory.CreateDirectory(nestedEfi);
+            Assert.Equal(nestedEfi, RufusFlashEngine.ResolveOpenCoreSourceFolder(parentWithEfi));
+            Assert.Equal(nestedEfi, RufusFlashEngine.ResolveOpenCoreSourceFolder(nestedEfi));
+        }
+        finally
+        {
+            Directory.Delete(tmpDir, recursive: true);
+        }
+
+        var (efiRoot, dataRoot) = RufusFlashEngine.ResolveMacOsPartitionRoots(["X", "Y"]);
+        Assert.Equal(@"X:\", efiRoot);
+        Assert.Equal(@"Y:\", dataRoot);
+    }
 }

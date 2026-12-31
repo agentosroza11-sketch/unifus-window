@@ -171,7 +171,7 @@ public sealed class BootloaderCatalogService
         using var http = httpHandler is not null
             ? new HttpClient(httpHandler, disposeHandler: false)
             : new HttpClient();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Unifus/1.1 (agentech; agentos)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Unifus/1.2 (agentech; agentos)");
         http.Timeout = TimeSpan.FromMinutes(5);
 
         try

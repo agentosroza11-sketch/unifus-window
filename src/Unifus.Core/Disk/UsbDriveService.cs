@@ -253,7 +253,7 @@ public sealed class UsbDriveService : IDisposable
         {
             info.IsUnifusMultiBoot = true;
             info.IsVentoyCompatible = true;
-            if (string.IsNullOrEmpty(info.MultiBootVersion)) info.MultiBootVersion = "Unifus 1.1";
+            if (string.IsNullOrEmpty(info.MultiBootVersion)) info.MultiBootVersion = "Unifus 1.2";
         }
         else if (info.Partitions.Any(p => p.Name.Equals("VTOYEFI", StringComparison.OrdinalIgnoreCase)))
         {

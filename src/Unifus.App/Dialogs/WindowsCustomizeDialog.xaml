@@ -32,11 +32,11 @@
             </Button>
         </Grid>
 
-        <ToggleSwitch x:Name="EnableCustomizeToggle" Header="Inject autounattend.xml into Windows USB" />
+        <ToggleSwitch x:Name="EnableCustomizeToggle" Header="Inject autounattend.xml into Windows USB" Toggled="EnableCustomizeToggle_Toggled" />
         <CheckBox x:Name="BypassTpmCheck" Content="Remove requirement for 4GB+ RAM, Secure Boot and TPM 2.0" />
         <CheckBox x:Name="BypassMsaCheck" Content="Remove requirement for an online Microsoft account (BypassNRO)" />
         <StackPanel Orientation="Horizontal" Spacing="8">
-            <CheckBox x:Name="LocalAccountCheck" Content="Create a local account with username:" VerticalAlignment="Center" />
+            <CheckBox x:Name="LocalAccountCheck" Content="Create a local account with username:" VerticalAlignment="Center" Checked="LocalAccountCheck_Changed" Unchecked="LocalAccountCheck_Changed" />
             <TextBox x:Name="LocalUsernameBox" Width="160" PlaceholderText="User" AutomationProperties.Name="Local account username" />
         </StackPanel>
         <CheckBox x:Name="RegionalCheck" Content="Set regional options to the same values as this user" />

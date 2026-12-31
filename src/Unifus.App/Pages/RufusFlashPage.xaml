@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="Unifus_App.Pages.RufusFlashPage"
+    NavigationCacheMode="Required"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -147,7 +148,7 @@
                                 AutomationProperties.Name="Compute image checksums">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE8D7;" FontSize="12" />
-                                    <TextBlock Text="Hash" />
+                                    <TextBlock x:Name="CheckHashBtnText" Text="Hash" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -239,7 +240,7 @@
 
                             <StackPanel x:Name="Row2Col1" Grid.Row="0" Grid.Column="1" Spacing="4">
                                 <TextBlock x:Name="FsLabel" Text="File System" Style="{StaticResource UnifusFieldLabelStyle}" />
-                                <ComboBox x:Name="FileSystemCombo" HorizontalAlignment="Stretch" SelectedIndex="0" AutomationProperties.AutomationId="RufusFileSystemCombo" AutomationProperties.Name="File system">
+                                <ComboBox x:Name="FileSystemCombo" HorizontalAlignment="Stretch" SelectedIndex="0" SelectionChanged="FileSystemCombo_SelectionChanged" AutomationProperties.AutomationId="RufusFileSystemCombo" AutomationProperties.Name="File system">
                                     <ComboBoxItem Content="FAT32 (Standard UEFI)" Tag="Fat32" />
                                     <ComboBoxItem Content="Large FAT32 (&gt;32 GB Unifus Engine)" Tag="LargeFat32" />
                                     <ComboBoxItem Content="NTFS (+ UEFI:NTFS for &gt;4GB WIM)" Tag="Ntfs" />
@@ -295,8 +296,8 @@
                             <CheckBox x:Name="OldBiosFixCheck" Content="Add fixes for old BIOSes (extra partition / align)" IsChecked="False" />
                             <CheckBox x:Name="VerifyRawCheck" Content="Verify written sectors after DD raw flash" IsChecked="False" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <CheckBox x:Name="BadBlocksCheck" Content="Check device for bad blocks" IsChecked="False" />
-                                <ComboBox x:Name="BadBlockPassesCombo" Width="100" SelectedIndex="0" AutomationProperties.Name="Bad block check passes">
+                                <CheckBox x:Name="BadBlocksCheck" Content="Check device for bad blocks" IsChecked="False" Checked="BadBlocksCheck_Changed" Unchecked="BadBlocksCheck_Changed" />
+                                <ComboBox x:Name="BadBlockPassesCombo" Width="100" SelectedIndex="0" IsEnabled="False" AutomationProperties.Name="Bad block check passes">
                                     <ComboBoxItem Content="1 Pass" Tag="1" />
                                     <ComboBoxItem Content="2 Passes" Tag="2" />
                                     <ComboBoxItem Content="4 Passes" Tag="4" />

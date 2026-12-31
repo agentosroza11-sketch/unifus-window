@@ -175,6 +175,8 @@ public sealed class RufusFlashEngine
         bool needUefiNtfs = options.FileSystem == FileSystemType.Ntfs &&
                             options.UseUefiNtfsCompanion &&
                             options.TargetSystem != TargetSystem.BiosOrUefiCsm;
+        bool useNativeLargeFat32 = options.FileSystem == FileSystemType.LargeFat32 ||
+                                   (options.FileSystem == FileSystemType.Fat32 && options.TargetDrive.SizeBytes > 32UL * 1024 * 1024 * 1024);
 
         Report(progress, UnifusOperationStage.Partitioning, 8, $"Cleaning & partitioning PhysicalDrive{diskNum} ({options.PartitionScheme})...");
         Log(LogSeverity.Info, $"Partitioning disk {diskNum} as {options.PartitionScheme} ({options.FileSystem})...");
@@ -187,15 +189,33 @@ public sealed class RufusFlashEngine
             options.QuickFormat,
             options.ClusterSizeBytes,
             addUefiNtfsPartition: needUefiNtfs,
+            deferFormatForLargeFat32: useNativeLargeFat32,
             ct);
 
-        string targetRoot = $"{assignedLetter}:\\";
-        Log(LogSeverity.Success, $"Formatted primary partition at {targetRoot} ({options.FileSystem}).");
-
-        // Handle Large FAT32 (>32GB) native BPB if Windows format refused or LargeFat32 selected
-        if (options.FileSystem == FileSystemType.LargeFat32)
+        // Format >32 GB FAT32 volumes natively via Unifus Fat32Formatter (bypasses Windows 32 GB cap)
+        if (useNativeLargeFat32)
         {
-            Log(LogSeverity.Info, "Large FAT32 (>32 GB) volume initialized via Unifus FAT32 engine.");
+            Report(progress, UnifusOperationStage.Formatting, 16, $"Formatting Large FAT32 volume on {assignedLetter}: via Unifus FAT32 engine...");
+            await FormatPartitionAsLargeFat32Async(
+                diskNum,
+                assignedLetter,
+                options.TargetDrive.SectorSize,
+                options.VolumeLabel,
+                options.ClusterSizeBytes,
+                ct);
+            Log(LogSeverity.Success, $"Formatted Large FAT32 (>32 GB) volume at {assignedLetter}:\\ via Unifus FAT32 engine.");
+        }
+        else
+        {
+            Log(LogSeverity.Success, $"Formatted primary partition at {assignedLetter}:\\ ({options.FileSystem}).");
+        }
+
+        // Apply Hybrid MBR + GPT dual-boot sector at LBA 0 when HybridMbrGpt is requested
+        if (options.PartitionScheme == PartitionScheme.HybridMbrGpt)
+        {
+            Report(progress, UnifusOperationStage.Partitioning, 19, "Writing Hybrid MBR + GPT dual BIOS/UEFI boot sector...");
+            ApplyHybridMbrToDisk(diskNum, options.FileSystem, options.TargetDrive.SectorSize, [assignedLetter]);
+            Log(LogSeverity.Success, $"Applied Hybrid MBR + GPT dual-boot sector on PhysicalDrive{diskNum}.");
         }
 
         // Write UEFI:NTFS companion EFI image if available in bootloader cache
@@ -204,7 +224,9 @@ public sealed class RufusFlashEngine
             string uefiNtfsPath = _bootloaders.GetPayloadLocalPath("uefi-ntfs.img");
             if (File.Exists(uefiNtfsPath))
             {
-                Log(LogSeverity.Info, "UEFI:NTFS bootloader payload found in cache; companion EFI partition ready.");
+                Report(progress, UnifusOperationStage.InstallingBootloader, 21, "Writing UEFI:NTFS bootloader image to companion EFI partition...");
+                await WriteUefiNtfsCompanionImageAsync(diskNum, uefiNtfsPath, options.TargetDrive.SectorSize, ct);
+                Log(LogSeverity.Success, "Wrote uefi-ntfs.img to companion UEFI_NTFS partition.");
             }
             else
             {
@@ -212,11 +234,14 @@ public sealed class RufusFlashEngine
             }
         }
 
+        string targetRoot = $"{assignedLetter}:\\";
+
         // Extract ISO contents if IsoExtract mode
+        bool isFat32Target = options.FileSystem is FileSystemType.Fat32 or FileSystemType.LargeFat32;
         if (options.WriteMode == WriteMode.IsoExtract && options.SourceImage is not null)
         {
             Report(progress, UnifusOperationStage.ExtractingFiles, 25, $"Extracting '{options.SourceImage.FileName}' to {targetRoot}...");
-            await ExtractIsoToTargetAsync(options.SourceImage.FilePath, targetRoot, options.SplitLargeWimForFat32 && options.FileSystem is FileSystemType.Fat32 or FileSystemType.LargeFat32, progress, ct);
+            await ExtractIsoToTargetAsync(options.SourceImage.FilePath, targetRoot, options.SplitLargeWimForFat32 && isFat32Target, isFat32Target, progress, ct);
         }
         else if (options.WriteMode == WriteMode.FreeDos)
         {
@@ -251,7 +276,21 @@ public sealed class RufusFlashEngine
         // Extended label and autorun icon (Rufus feature)
         if (options.CreateExtendedLabelAndIcon)
         {
-            string autorun = $"[AutoRun]\r\nlabel={options.VolumeLabel}\r\nicon=unifus.ico\r\n";
+            string iconSrc = Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico");
+            bool hasIcon = false;
+            if (File.Exists(iconSrc))
+            {
+                try
+                {
+                    File.Copy(iconSrc, Path.Combine(targetRoot, "unifus.ico"), overwrite: true);
+                    hasIcon = true;
+                }
+                catch { }
+            }
+
+            string autorun = hasIcon
+                ? $"[AutoRun]\r\nlabel={options.VolumeLabel}\r\nicon=unifus.ico\r\n"
+                : $"[AutoRun]\r\nlabel={options.VolumeLabel}\r\n";
             await File.WriteAllTextAsync(Path.Combine(targetRoot, "autorun.inf"), autorun, Encoding.ASCII, ct);
         }
     }
@@ -369,15 +408,15 @@ public sealed class RufusFlashEngine
         if (letters.Count < 2)
             throw new IOException($"Failed to locate both macOS EFI and Data partitions on PhysicalDrive{diskNum} (found {letters.Count} mounted volume(s)).");
 
-        string efiRoot = $"{letters[0]}:\\";
-        string dataRoot = $"{letters[1]}:\\";
+        var (efiRoot, dataRoot) = ResolveMacOsPartitionRoots(letters);
 
         // 1. Populate OpenCore EFI partition
         Report(progress, UnifusOperationStage.InstallingBootloader, 30, $"Setting up OpenCore EFI structure on {efiRoot}...");
         if (!string.IsNullOrWhiteSpace(options.CustomOpenCoreEfiFolder) && Directory.Exists(options.CustomOpenCoreEfiFolder))
         {
-            await CopyDirectoryAsync(options.CustomOpenCoreEfiFolder, Path.Combine(efiRoot, "EFI"), progress, 30, 50, ct);
-            Log(LogSeverity.Success, $"Copied custom OpenCore EFI folder from {options.CustomOpenCoreEfiFolder}.");
+            string resolvedSrc = ResolveOpenCoreSourceFolder(options.CustomOpenCoreEfiFolder);
+            await CopyDirectoryAsync(resolvedSrc, Path.Combine(efiRoot, "EFI"), progress, 30, 50, ct);
+            Log(LogSeverity.Success, $"Copied custom OpenCore EFI folder from {resolvedSrc}.");
         }
         else
         {
@@ -389,8 +428,17 @@ public sealed class RufusFlashEngine
                 {
                     ZipFile.ExtractToDirectory(ocZip, tempExtract, overwriteFiles: true);
                     string x64Efi = Path.Combine(tempExtract, "X64", "EFI");
-                    if (Directory.Exists(x64Efi))
-                        await CopyDirectoryAsync(x64Efi, Path.Combine(efiRoot, "EFI"), progress, 30, 50, ct);
+                    string rootEfi = Path.Combine(tempExtract, "EFI");
+                    string? srcEfi = Directory.Exists(x64Efi) ? x64Efi : (Directory.Exists(rootEfi) ? rootEfi : null);
+                    if (srcEfi is not null)
+                    {
+                        await CopyDirectoryAsync(srcEfi, Path.Combine(efiRoot, "EFI"), progress, 30, 50, ct);
+                        Log(LogSeverity.Success, $"Extracted OpenCore EFI from '{ocZip}'.");
+                    }
+                    else
+                    {
+                        Log(LogSeverity.Warning, "OpenCore-RELEASE.zip did not contain an X64\\EFI or EFI directory.");
+                    }
                 }
                 finally
                 {
@@ -438,7 +486,7 @@ public sealed class RufusFlashEngine
             }
             else if (options.SourceImage.Extension.Equals(".iso", StringComparison.OrdinalIgnoreCase))
             {
-                await ExtractIsoToTargetAsync(options.SourceImage.FilePath, dataRoot, splitLargeWim: false, progress, ct);
+                await ExtractIsoToTargetAsync(options.SourceImage.FilePath, dataRoot, splitLargeWim: false, isFat32Target: false, progress, ct);
             }
         }
     }
@@ -587,6 +635,7 @@ public sealed class RufusFlashEngine
         bool quickFormat,
         uint clusterSizeBytes,
         bool addUefiNtfsPartition,
+        bool deferFormatForLargeFat32,
         CancellationToken ct)
     {
         string fsArg = fsType switch
@@ -622,7 +671,8 @@ public sealed class RufusFlashEngine
         else
         {
             sb.AppendLine("create partition primary");
-            sb.AppendLine($"format{quickArg} fs={fsArg}{unitArg} label=\"{cleanLabel}\"");
+            if (!deferFormatForLargeFat32)
+                sb.AppendLine($"format{quickArg} fs={fsArg}{unitArg} label=\"{cleanLabel}\"");
             if (scheme == PartitionScheme.Mbr) sb.AppendLine("active");
             sb.AppendLine("assign");
         }
@@ -635,15 +685,237 @@ public sealed class RufusFlashEngine
         return await DetectNewestDriveLetterAsync(diskNum, excludeLetter: null, ct);
     }
 
+    private async Task FormatPartitionAsLargeFat32Async(
+        int diskNum,
+        string driveLetter,
+        uint sectorSize,
+        string volumeLabel,
+        uint clusterSizeBytes,
+        CancellationToken ct)
+    {
+        uint safeSectorSize = Math.Max(512u, sectorSize);
+        var (_, parts) = UsbDriveService.ReadRawPartitionTable(diskNum, safeSectorSize);
+        var primary = parts.FirstOrDefault(p => !p.IsEfiSystem && p.SectorCount >= 66000)
+                      ?? parts.FirstOrDefault()
+                      ?? throw new IOException($"No primary partition found on PhysicalDrive{diskNum} for Large FAT32 formatting.");
+
+        if (primary.SectorCount > uint.MaxValue)
+            throw new InvalidOperationException("FAT32 supports partitions up to 2 TB (2^32 - 1 sectors).");
+
+        var meta = Fat32Formatter.BuildFat32Structures(
+            totalSectors: (uint)primary.SectorCount,
+            volumeLabel: volumeLabel,
+            clusterSizeBytes: clusterSizeBytes,
+            hiddenSectors: (uint)Math.Min(primary.StartLba, uint.MaxValue),
+            sectorSize: safeSectorSize);
+
+        var locked = Win32DiskInterop.LockAndDismountVolumes([driveLetter]);
+        try
+        {
+            using var driveHandle = Win32DiskInterop.OpenPhysicalDrive(diskNum, writeAccess: true);
+            WriteFat32MetadataToDrive(driveHandle, primary.StartLba, meta, safeSectorSize, ct);
+            Win32DiskInterop.FlushFileBuffers(driveHandle);
+            Win32DiskInterop.RefreshDiskProperties(driveHandle);
+        }
+        finally
+        {
+            Win32DiskInterop.ReleaseVolumeHandles(locked);
+        }
+
+        // Allow Windows volume manager to remount the newly formatted FAT32 filesystem
+        string root = $"{driveLetter}:\\";
+        for (int i = 0; i < 12; i++)
+        {
+            if (Directory.Exists(root)) return;
+            await Task.Delay(350, ct);
+        }
+    }
+
+    private static void WriteFat32MetadataToDrive(
+        SafeFileHandle driveHandle,
+        ulong partitionStartLba,
+        Fat32VolumeMetadata meta,
+        uint sectorSize,
+        CancellationToken ct)
+    {
+        // 1. Reserved area (LBA 0..ReservedSectors-1) with Primary + Backup Boot/FSInfo
+        byte[] reservedBuf = new byte[meta.ReservedSectors * sectorSize];
+        Array.Copy(meta.BootSector, 0, reservedBuf, 0, (int)sectorSize);
+        Array.Copy(meta.FsInfoSector, 0, reservedBuf, (int)sectorSize, (int)sectorSize);
+        Array.Copy(meta.BootSector, 0, reservedBuf, (int)(6 * sectorSize), (int)sectorSize);
+        Array.Copy(meta.FsInfoSector, 0, reservedBuf, (int)(7 * sectorSize), (int)sectorSize);
+        Win32DiskInterop.WriteSectors(driveHandle, partitionStartLba, reservedBuf, sectorSize);
+
+        // 2. FAT1 & FAT2 (sector 0 + zeroed remaining FAT sectors in sector-aligned 1 MB chunks)
+        ulong fat1Lba = partitionStartLba + meta.ReservedSectors;
+        ulong fat2Lba = fat1Lba + meta.SectorsPerFat;
+        uint zeroChunkSectors = Math.Max(1u, (1024u * 1024u) / sectorSize);
+        byte[] zeroBuf = new byte[zeroChunkSectors * sectorSize];
+
+        foreach (ulong fatStartLba in new[] { fat1Lba, fat2Lba })
+        {
+            ct.ThrowIfCancellationRequested();
+            Win32DiskInterop.WriteSectors(driveHandle, fatStartLba, meta.FatInitialSector, sectorSize);
+            ulong remaining = meta.SectorsPerFat > 1 ? meta.SectorsPerFat - 1 : 0;
+            ulong curLba = fatStartLba + 1;
+            while (remaining > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                uint count = (uint)Math.Min(remaining, zeroChunkSectors);
+                byte[] chunk = count == zeroChunkSectors ? zeroBuf : new byte[count * sectorSize];
+                Win32DiskInterop.WriteSectors(driveHandle, curLba, chunk, sectorSize);
+                curLba += count;
+                remaining -= count;
+            }
+        }
+
+        // 3. Root directory cluster (Cluster 2)
+        ulong rootLba = fat2Lba + meta.SectorsPerFat;
+        byte[] rootClusterBuf = new byte[meta.SectorsPerCluster * sectorSize];
+        Array.Copy(meta.RootDirectorySector, 0, rootClusterBuf, 0, (int)sectorSize);
+        Win32DiskInterop.WriteSectors(driveHandle, rootLba, rootClusterBuf, sectorSize);
+    }
+
+    private void ApplyHybridMbrToDisk(int diskNum, FileSystemType primaryFs, uint sectorSize, IEnumerable<string> driveLetters)
+    {
+        uint safeSectorSize = Math.Max(512u, sectorSize);
+        var (_, gptParts) = UsbDriveService.ReadRawPartitionTable(diskNum, safeSectorSize);
+        if (gptParts.Count == 0) return;
+
+        byte[] hybridMbr = BuildHybridMbrSector(gptParts, primaryFs, safeSectorSize);
+        var locked = Win32DiskInterop.LockAndDismountVolumes(driveLetters);
+        try
+        {
+            using var driveHandle = Win32DiskInterop.OpenPhysicalDrive(diskNum, writeAccess: true);
+            byte[] sectorBuf = safeSectorSize == 512 ? hybridMbr : new byte[safeSectorSize];
+            if (safeSectorSize > 512)
+                Array.Copy(hybridMbr, 0, sectorBuf, 0, 512);
+            Win32DiskInterop.WriteSectors(driveHandle, 0, sectorBuf, safeSectorSize);
+            Win32DiskInterop.FlushFileBuffers(driveHandle);
+            Win32DiskInterop.RefreshDiskProperties(driveHandle);
+        }
+        finally
+        {
+            Win32DiskInterop.ReleaseVolumeHandles(locked);
+        }
+    }
+
+    internal static byte[] BuildHybridMbrSector(
+        IReadOnlyList<PartitionEntryInfo> gptPartitions,
+        FileSystemType primaryFs,
+        uint sectorSize = 512)
+    {
+        ArgumentNullException.ThrowIfNull(gptPartitions);
+        uint entryArraySectors = 16384u / Math.Max(512u, sectorSize);
+        uint protectiveSectors = 1u + entryArraySectors; // LBA 1..33 @ 512B
+
+        byte primaryMbrType = primaryFs switch
+        {
+            FileSystemType.Ntfs or FileSystemType.ExFat => MbrGptBuilder.MbrTypeNtfsExFat,
+            _ => MbrGptBuilder.MbrTypeFat32Lba
+        };
+
+        var entries = new List<MbrPartitionSpec>
+        {
+            new(MbrGptBuilder.MbrTypeGptProtective, 1, protectiveSectors, false)
+        };
+
+        foreach (var p in gptPartitions.Take(3))
+        {
+            if (p.StartLba > uint.MaxValue || p.SectorCount == 0) continue;
+            uint count = (uint)Math.Min(p.SectorCount, uint.MaxValue - p.StartLba);
+            byte mbrType = p.IsEfiSystem ? MbrGptBuilder.MbrTypeEfiSystem : primaryMbrType;
+            bool active = entries.Count == 1;
+            entries.Add(new MbrPartitionSpec(mbrType, (uint)p.StartLba, count, active));
+        }
+
+        return MbrGptBuilder.BuildMbr(entries, includeBootCode: true);
+    }
+
+    private async Task WriteUefiNtfsCompanionImageAsync(int diskNum, string uefiNtfsImgPath, uint sectorSize, CancellationToken ct)
+    {
+        uint safeSectorSize = Math.Max(512u, sectorSize);
+        byte[] rawImg = await File.ReadAllBytesAsync(uefiNtfsImgPath, ct);
+        if (rawImg.Length == 0) return;
+
+        var (_, parts) = UsbDriveService.ReadRawPartitionTable(diskNum, safeSectorSize);
+        var companion = parts.LastOrDefault(p => p.IsEfiSystem) ?? (parts.Count >= 2 ? parts[^1] : null);
+        if (companion is null)
+        {
+            Log(LogSeverity.Warning, "Could not locate companion UEFI_NTFS partition on disk; skipped writing uefi-ntfs.img.");
+            return;
+        }
+
+        int alignedLen = (int)(((ulong)rawImg.Length + safeSectorSize - 1) / safeSectorSize * safeSectorSize);
+        ulong neededSectors = (ulong)alignedLen / safeSectorSize;
+        if (neededSectors > companion.SectorCount)
+        {
+            Log(LogSeverity.Warning, $"uefi-ntfs.img ({neededSectors} sectors) exceeds companion partition size ({companion.SectorCount} sectors).");
+            return;
+        }
+
+        byte[] alignedBuf = alignedLen == rawImg.Length ? rawImg : new byte[alignedLen];
+        if (alignedLen != rawImg.Length)
+            Array.Copy(rawImg, 0, alignedBuf, 0, rawImg.Length);
+
+        using var driveHandle = Win32DiskInterop.OpenPhysicalDrive(diskNum, writeAccess: true);
+        Win32DiskInterop.WriteSectors(driveHandle, companion.StartLba, alignedBuf, safeSectorSize);
+        Win32DiskInterop.FlushFileBuffers(driveHandle);
+        Win32DiskInterop.RefreshDiskProperties(driveHandle);
+    }
+
+    internal static (string EfiRoot, string DataRoot) ResolveMacOsPartitionRoots(IReadOnlyList<string> driveLetters)
+    {
+        if (driveLetters.Count < 2)
+            throw new ArgumentException("At least two drive letters are required for macOS EFI and Data partitions.", nameof(driveLetters));
+
+        string? efiLetter = null;
+        string? dataLetter = null;
+
+        foreach (string letter in driveLetters)
+        {
+            try
+            {
+                var di = new DriveInfo($"{letter}:\\");
+                if (di.IsReady)
+                {
+                    if (efiLetter is null &&
+                        (di.VolumeLabel.Equals("EFI", StringComparison.OrdinalIgnoreCase) ||
+                         di.DriveFormat.Equals("FAT32", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        efiLetter = letter;
+                        continue;
+                    }
+                    if (dataLetter is null && di.DriveFormat.Equals("exFAT", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dataLetter = letter;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        efiLetter ??= driveLetters[0];
+        dataLetter ??= driveLetters.First(l => !l.Equals(efiLetter, StringComparison.OrdinalIgnoreCase));
+        return ($"{efiLetter}:\\", $"{dataLetter}:\\");
+    }
+
+    internal static string ResolveOpenCoreSourceFolder(string selectedFolder)
+    {
+        string nestedEfi = Path.Combine(selectedFolder, "EFI");
+        return Directory.Exists(nestedEfi) ? nestedEfi : selectedFolder;
+    }
+
     private async Task ExtractIsoToTargetAsync(
         string isoPath,
         string targetRoot,
         bool splitLargeWim,
+        bool isFat32Target,
         IProgress<FlashProgressReport>? progress,
         CancellationToken ct)
     {
         string? sevenZip = ProcessRunner.FindToolOnPath("7z.exe", "7za.exe");
-        if (sevenZip is not null && !splitLargeWim)
+        if (sevenZip is not null && !splitLargeWim && !isFat32Target)
         {
             Log(LogSeverity.Info, $"Extracting ISO with 7-Zip ({sevenZip})...");
             var res = await ProcessRunner.RunAsync(sevenZip, $"x -y -o\"{targetRoot.TrimEnd('\\')}\" \"{isoPath}\"", null, line =>
@@ -686,6 +958,12 @@ public sealed class RufusFlashEngine
                         throw new InvalidOperationException($"DISM Split-Image failed: {splitRes.StdOut}");
                     copiedBytes += (ulong)fi.Length;
                     continue;
+                }
+
+                if (isFat32Target && fi.Length >= 4_294_967_295L)
+                {
+                    throw new InvalidOperationException(
+                        $"File '{relPath}' ({PartitionEntryInfo.FormatBytes((ulong)fi.Length)}) exceeds FAT32's 4 GB single-file limit. Enable 'Auto-split >4GB install.wim for FAT32' or select 'NTFS (+ UEFI:NTFS)'.");
                 }
 
                 await CopySingleFileAsync(srcFile, dstFile, ct);
@@ -751,7 +1029,7 @@ public sealed class RufusFlashEngine
         string escaped = isoPath.Replace("'", "''");
         var res = await ProcessRunner.RunAsync(
             "powershell.exe",
-            $"-NoProfile -Command \"$m = Mount-DiskImage -ImagePath '{escaped}' -PassThru; ($m | Get-Volume).DriveLetter\"",
+            $"-NoProfile -Command \"$m = Mount-DiskImage -ImagePath '{escaped}' -PassThru; for ($i = 0; $i -lt 10; $i++) {{ $l = ($m | Get-Volume | Select-Object -First 1).DriveLetter; if ($l) {{ Write-Output $l; break }}; Start-Sleep -Milliseconds 300 }}\"",
             null, null, ct);
 
         string letter = res.StdOut.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? "";

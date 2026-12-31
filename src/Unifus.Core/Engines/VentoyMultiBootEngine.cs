@@ -17,7 +17,7 @@ namespace Unifus.Core.Engines;
 /// </summary>
 public sealed class VentoyMultiBootEngine
 {
-    public const string CurrentMultiBootVersion = "1.1.0";
+    public const string CurrentMultiBootVersion = "1.2.0";
 
     private static readonly string[] SupportedBootExtensions =
     [

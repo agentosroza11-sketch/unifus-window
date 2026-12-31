@@ -151,17 +151,28 @@ public sealed class Iso9660Inspector
         }
 
         // 3. Walk ISO-9660 directory tree (depth <= 3) to detect OS & >4GB install.wim
+        // Scan PVD and Joliet SVD into separate size maps so dual-tree ISOs never double-count file sizes.
         var foundPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var fileSizes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        var pvdFileSizes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        var jolietFileSizes = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
         var visitedDirs = new HashSet<uint>();
         if (rootExtentLba > 0 && rootDataLen > 0)
         {
-            ScanIsoDirectory(fs, rootExtentLba, rootDataLen, "", 0, isJoliet: false, foundPaths, fileSizes, visitedDirs, info, ct);
+            ScanIsoDirectory(fs, rootExtentLba, rootDataLen, "", 0, isJoliet: false, foundPaths, pvdFileSizes, visitedDirs, info, ct);
         }
         if (jolietRootLba > 0 && jolietRootLen > 0)
         {
             var jolietVisited = new HashSet<uint>();
-            ScanIsoDirectory(fs, jolietRootLba, jolietRootLen, "", 0, isJoliet: true, foundPaths, fileSizes, jolietVisited, info, ct);
+            ScanIsoDirectory(fs, jolietRootLba, jolietRootLen, "", 0, isJoliet: true, foundPaths, jolietFileSizes, jolietVisited, info, ct);
+        }
+
+        var fileSizes = new Dictionary<string, ulong>(pvdFileSizes, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in jolietFileSizes)
+        {
+            if (fileSizes.TryGetValue(kv.Key, out ulong existing))
+                fileSizes[kv.Key] = Math.Max(existing, kv.Value);
+            else
+                fileSizes[kv.Key] = kv.Value;
         }
 
         foreach (var kv in fileSizes)
@@ -270,7 +281,7 @@ public sealed class Iso9660Inspector
                 if (!isDot)
                 {
                     string rawName = isJoliet && nameLen >= 2
-                        ? Encoding.BigEndianUnicode.GetString(buf, pos + 33, nameLen)
+                        ? Encoding.BigEndianUnicode.GetString(buf, pos + 33, nameLen & ~1)
                         : Encoding.ASCII.GetString(buf, pos + 33, nameLen);
                     int semi = rawName.IndexOf(';');
                     if (semi >= 0) rawName = rawName[..semi];

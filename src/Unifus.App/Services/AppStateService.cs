@@ -13,6 +13,8 @@ namespace Unifus_App.Services;
 /// </summary>
 public sealed class AppStateService : IDisposable
 {
+    public const string AppVersion = "1.2.0";
+
     public static AppStateService Instance { get; } = new();
 
     public AppSettingsService Settings { get; }
@@ -52,7 +54,7 @@ public sealed class AppStateService : IDisposable
         {
             Severity = LogSeverity.Info,
             Category = "System",
-            Message = $"Unifus v1.1.0 initialized. Privileges: {(IsAdministrator ? "Administrator (Full Raw Disk Access)" : "Standard User (Read/Inspect Mode)")}."
+            Message = $"Unifus v{AppVersion} initialized. Privileges: {(IsAdministrator ? "Administrator (Full Raw Disk Access)" : "Standard User (Read/Inspect Mode)")}."
         });
 
         UsbService.StartMonitoring();

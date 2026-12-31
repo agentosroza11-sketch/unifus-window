@@ -67,6 +67,13 @@ public sealed partial class BootloaderHubPage : Page
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
 
+            var homeBtn = new Button { Content = "Homepage", CornerRadius = new CornerRadius(6) };
+            homeBtn.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(item.HomepageUrl) { UseShellExecute = true }); } catch { }
+            };
+            actions.Children.Add(homeBtn);
+
             var importBtn = new Button { Content = "Import Local", CornerRadius = new CornerRadius(6) };
             importBtn.Click += async (_, _) => await ImportPayloadAsync(item);
             actions.Children.Add(importBtn);

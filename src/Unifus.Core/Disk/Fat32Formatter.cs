@@ -69,7 +69,7 @@ public static class Fat32Formatter
         // 1. Boot Sector (LBA 0 of partition, also copied to LBA 6)
         byte[] boot = new byte[sectorSize];
         boot[0] = 0xEB; boot[1] = 0x58; boot[2] = 0x90; // JMP SHORT 0x5A; NOP
-        Encoding.ASCII.GetBytes("UNIFUS11", boot.AsSpan(3, 8)); // OEM Name
+        Encoding.ASCII.GetBytes("UNIFUS12", boot.AsSpan(3, 8)); // OEM Name
         BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(11, 2), (ushort)sectorSize);
         boot[13] = (byte)spc;
         BinaryPrimitives.WriteUInt16LittleEndian(boot.AsSpan(14, 2), (ushort)reservedSectors);
@@ -150,15 +150,19 @@ public static class Fat32Formatter
         target.Write(meta.BootSector, 0, sectorSize);
         target.Write(meta.FsInfoSector, 0, sectorSize);
 
-        // FAT1 & FAT2 initial sectors (clear first 64 KB of each FAT or full small FAT)
+        // FAT1 & FAT2: write initial sector and zero all remaining FAT sectors so stale entries cannot corrupt the volume
         long fat1Offset = partitionOffsetBytes + ((long)meta.ReservedSectors * sectorSize);
         long fat2Offset = fat1Offset + ((long)meta.SectorsPerFat * sectorSize);
+        long remainingFatBytes = Math.Max(0L, ((long)meta.SectorsPerFat - 1L) * sectorSize);
+        byte[] zeroChunk = remainingFatBytes > 0 ? new byte[(int)Math.Min(remainingFatBytes, 1024L * 1024L)] : [];
 
         target.Position = fat1Offset;
         target.Write(meta.FatInitialSector, 0, sectorSize);
+        WriteZeros(target, remainingFatBytes, zeroChunk);
 
         target.Position = fat2Offset;
         target.Write(meta.FatInitialSector, 0, sectorSize);
+        WriteZeros(target, remainingFatBytes, zeroChunk);
 
         // Root directory cluster (Cluster 2 = start of data region)
         long rootOffset = fat2Offset + ((long)meta.SectorsPerFat * sectorSize);
@@ -168,6 +172,17 @@ public static class Fat32Formatter
             target.Write(zeroSector, 0, sectorSize);
 
         target.Flush();
+    }
+
+    private static void WriteZeros(Stream target, long byteCount, byte[] zeroChunk)
+    {
+        long remaining = byteCount;
+        while (remaining > 0)
+        {
+            int toWrite = (int)Math.Min(remaining, zeroChunk.Length);
+            target.Write(zeroChunk, 0, toWrite);
+            remaining -= toWrite;
+        }
     }
 
     public static string SanitizeFatLabel(string? label)

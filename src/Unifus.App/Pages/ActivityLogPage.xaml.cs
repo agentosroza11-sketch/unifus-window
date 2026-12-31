@@ -72,14 +72,17 @@ public sealed partial class ActivityLogPage : Page
         PartitionsListView.ItemsSource = drive.Partitions;
     }
 
-    private void InspectRawButton_Click(object sender, RoutedEventArgs e)
+    private async void InspectRawButton_Click(object sender, RoutedEventArgs e)
     {
         var drive = InspectDriveCombo.SelectedItem as UsbDriveInfo;
         if (drive is null) return;
 
+        if (sender is Button btn) btn.IsEnabled = false;
+        DiskMetaSummaryText.Text = $"Reading raw sectors (LBA 0..33) from PhysicalDrive{drive.PhysicalDriveNumber}...";
+
         try
         {
-            var (style, parts) = UsbDriveService.ReadRawPartitionTable(drive.PhysicalDriveNumber, drive.SectorSize);
+            var (style, parts) = await Task.Run(() => UsbDriveService.ReadRawPartitionTable(drive.PhysicalDriveNumber, drive.SectorSize));
             DiskMetaSummaryText.Text = $"LIVE RAW SECTORS (LBA 0..33): Style = {style} • {parts.Count} partition(s) parsed directly from PhysicalDrive{drive.PhysicalDriveNumber}.";
             PartitionsListView.ItemsSource = parts;
             _state.LogSuccess("Inspector", $"Read raw MBR/GPT sectors from PhysicalDrive{drive.PhysicalDriveNumber}: {style} ({parts.Count} partitions).");
@@ -88,6 +91,10 @@ public sealed partial class ActivityLogPage : Page
         {
             DiskMetaSummaryText.Text = $"Raw read requires Administrator privileges: {ex.Message}";
             _state.LogWarning("Inspector", ex.Message);
+        }
+        finally
+        {
+            if (sender is Button b) b.IsEnabled = true;
         }
     }
 

@@ -1,4 +1,4 @@
-# Unifus v1.1 — Universal USB Boot Flash Creator
+# Unifus v1.2 — Universal USB Boot Flash Creator
 
 [![Build & Release Unifus Portable](https://github.com/agentosroza11-sketch/unifus-window/actions/workflows/release.yml/badge.svg)](https://github.com/agentosroza11-sketch/unifus-window/actions/workflows/release.yml)
 
@@ -38,6 +38,21 @@ Pre-built, self-contained single-file portable executables (no installer or .NET
   - Mica backdrop, live **System / Dark / Light** theme synchronization, native **Settings** modal with `SelectorBar` and live Typography preview (`Segoe UI` + `AgentosUI`, customizable font size and line height).
   - Instant **Khmer (default) & English** bilingual switching, toggleable keyboard shortcut hints bar (`Ctrl+Shift+H`), and strict hardware OS-disk safety protection.
 
+## What's New in v1.2.0
+
+- **Redesigned Windows 11 Fluent Logo (`AppIcon.png` & Multi-Resolution `AppIcon.ico`)**:
+  - Brand-new crisp metallic gold "U" + electric cyan USB-C lightning emblem inside a true transparent anti-aliased Windows 11 squircle with subtle Fluent glass rim, packed into 7 resolutions (`16px`–`256px`) and displayed in the Mica title bar, taskbar, and Settings About panel.
+- **Core Engine Bug Fixes & Complete Feature Wiring**:
+  - **Native Large FAT32 (>32 GB) Formatting**: Wired `Fat32Formatter` directly into `RufusFlashEngine` with sector-aligned raw disk writes and full FAT1/FAT2 sector zeroing so >32 GB USB drives format cleanly past Windows' 32 GB FAT32 cap.
+  - **UEFI:NTFS Companion Image Writing**: `uefi-ntfs.img` from the Bootloader Hub cache is now written directly onto the companion `UEFI_NTFS` partition during NTFS UEFI flashing.
+  - **True Hybrid MBR + GPT Dual-Boot**: `HybridMbrGpt` now writes a genuine Hybrid MBR sector at LBA 0 mirroring active primary GPT partitions for BIOS + UEFI dual boot.
+  - **Fixed ISO-9660 + Joliet Double-Counting**: `Iso9660Inspector` now merges PVD and Joliet file sizes via `Math.Max`, preventing false `>4 GB install.wim` detections on dual-tree ISOs.
+  - **macOS OpenCore & Extended Icon Fixes**: Smartly detects EFI vs exFAT partitions and avoids nested `EFI\EFI` folders when selecting a custom OpenCore directory; copies `AppIcon.ico` as `unifus.ico` for `autorun.inf`; adds ISO mount drive-letter retry loop and actionable >4 GB FAT32 error messaging.
+- **UI Polish & Reliability Fixes**:
+  - Preserved form/ISO state across tab switches (`NavigationCacheMode="Required"` on `RufusFlashPage` and `MacOsStudioPage`).
+  - Wired all remaining Khmer/English localization keys on `RufusFlashPage`, auto-enabled `install.wim` splitting when selecting FAT32 with a >4 GB WIM, linked dependent controls (`BadBlockPassesCombo`, `WindowsCustomizeDialog`), added **Cancel** support on `MacOsStudioPage`, added **Homepage** buttons in `BootloaderHubPage`, and made raw sector inspection async in `ActivityLogPage`.
+  - Expanded core unit tests from 22 to **25 tests**.
+
 ## What's New in v1.1.0
 
 - **Version 1.1.0** release across `Unifus.App`, `Unifus.Core`, and application manifest.
@@ -66,7 +81,7 @@ Pre-built, self-contained single-file portable executables (no installer or .NET
 # Build the solution (x64 or ARM64)
 dotnet build Unifus.slnx -p:Platform=x64
 
-# Run core unit tests (22 tests)
+# Run core unit tests (25 tests)
 dotnet test tests\Unifus.Tests\Unifus.Tests.csproj -c Release
 ```
 
